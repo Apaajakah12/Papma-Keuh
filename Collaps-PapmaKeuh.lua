@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v2.5 — ANTI-CHEAT BYPASS & MINIMALIST SUITE
+    PAPMA KEUH v2.6 — STABLE BYPASS & MINIMALIST SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -338,7 +338,7 @@ barFill.BorderSizePixel = 0
 Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 local steps = {
-    { pct = 0.45, text = "Memuat State & Pulse Bypass...", waitTime = 0.22 },
+    { pct = 0.45, text = "Mengkalibrasi Hover Stabilizer...", waitTime = 0.22 },
     { pct = 0.85, text = "Menyiapkan UI minimalis...", waitTime = 0.24 },
     { pct = 1.00, text = "Siap digunakan!", waitTime = 0.20 },
 }
@@ -368,7 +368,7 @@ task.wait(0.19)
 loaderFrame:Destroy()
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.5)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.6)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -852,7 +852,7 @@ local settingsPage = createTab("Settings", "⚙️", 3)
 local infoPage = createTab("Info", "ℹ️", 4)
 
 -- ----------------------------------------------------------
--- 1. KATEGORI: PLAYER (UNIVERSAL SPEED + SERVER BYPASS FLY)
+-- 1. KATEGORI: PLAYER (UNIVERSAL SPEED + STABLE STEALTH FLY)
 -- ----------------------------------------------------------
 addSectionHeader(playerPage, "Kecepatan & Gerak")
 
@@ -909,11 +909,14 @@ end)
 addSectionHeader(playerPage, "Stealth Fly & Server Bypass")
 
 local flySpeed = 48
-local flyConn = nil
+local flyRenderConn = nil
+local flyHeartbeatConn = nil
 local flyToggleObj = nil
 local groundPulseEnabled = false
 local isPulsingGround = false
 local lastPulseTime = 0
+local flyPos = nil
+local flyLook = Vector3.new(0, 0, -1)
 
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -921,19 +924,28 @@ rayParams.FilterType = Enum.RaycastFilterType.Exclude
 local function stopFlying()
     flyEnabled = false
     isPulsingGround = false
-    if flyConn then
-        flyConn:Disconnect()
-        flyConn = nil
+    flyPos = nil
+
+    if flyRenderConn then
+        flyRenderConn:Disconnect()
+        flyRenderConn = nil
     end
+    if flyHeartbeatConn then
+        flyHeartbeatConn:Disconnect()
+        flyHeartbeatConn = nil
+    end
+
     local char = player.Character
     if char then
         local hum = char:FindFirstChildOfClass("Humanoid")
         if hum then
+            hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
             hum:ChangeState(Enum.HumanoidStateType.GettingUp)
         end
         local root = char:FindFirstChild("HumanoidRootPart")
         if root then
             root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
         end
     end
 end
@@ -947,38 +959,52 @@ local function startFlying()
 
     flyEnabled = true
     lastPulseTime = tick()
+    flyPos = root.Position
 
-    flyConn = RunService.RenderStepped:Connect(function(dt)
+    local initLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+    flyLook = (initLook.Magnitude > 0.001) and initLook.Unit or Vector3.new(0, 0, -1)
+
+    -- Kunci state Swimming secara stabil tanpa flip-flop ke Freefall
+    hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
+    hum:ChangeState(Enum.HumanoidStateType.Swimming)
+
+    local function lockVirtualCFrame()
+        if not flyEnabled or isPulsingGround or not flyPos or not root or not root.Parent then return end
+        root.CFrame = CFrame.lookAt(flyPos, flyPos + flyLook)
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
+
+    -- 1. Update posisi sebelum render
+    flyRenderConn = RunService.RenderStepped:Connect(function(dt)
         if not flyEnabled or not root or not root.Parent or not hum or hum.Health <= 0 then
             stopFlying()
             if flyToggleObj then flyToggleObj.Set(false, true) end
             return
         end
 
-        -- Spoof Humanoid State agar server menganggap pemain sedang Swimming
         if hum:GetState() ~= Enum.HumanoidStateType.Swimming then
             hum:ChangeState(Enum.HumanoidStateType.Swimming)
         end
 
-        -- Ground-Pulse Reset: Sentuh tanah sesaat tiap 1.3 detik untuk mereset timer air-time server
+        -- Ground-Pulse Reset (opsional)
         if groundPulseEnabled and not isPulsingGround and (tick() - lastPulseTime >= 1.3) then
             isPulsingGround = true
             lastPulseTime = tick()
             task.spawn(function()
-                if not flyEnabled or not root or not root.Parent then
+                if not flyEnabled or not root or not root.Parent or not flyPos then
                     isPulsingGround = false
                     return
                 end
                 rayParams.FilterDescendantsInstances = { char }
-                local rayResult = workspace:Raycast(root.Position, Vector3.new(0, -1000, 0), rayParams)
+                local rayResult = workspace:Raycast(flyPos, Vector3.new(0, -1000, 0), rayParams)
                 if rayResult then
-                    local savedCFrame = root.CFrame
-                    local groundPos = rayResult.Position + Vector3.new(0, 3.1, 0)
-                    root.CFrame = CFrame.new(groundPos) * (savedCFrame - savedCFrame.Position)
-                    root.AssemblyLinearVelocity = Vector3.new(0, -2, 0)
-                    task.wait(0.08)
-                    if flyEnabled and root and root.Parent then
-                        root.CFrame = savedCFrame
+                    local groundPos = rayResult.Position + Vector3.new(0, 3.0, 0)
+                    root.CFrame = CFrame.lookAt(groundPos, groundPos + flyLook)
+                    root.AssemblyLinearVelocity = Vector3.new(0, -1, 0)
+                    task.wait(0.07)
+                    if flyEnabled and root and root.Parent and flyPos then
+                        root.CFrame = CFrame.lookAt(flyPos, flyPos + flyLook)
                         root.AssemblyLinearVelocity = Vector3.zero
                     end
                 end
@@ -1012,21 +1038,19 @@ local function startFlying()
         end
 
         if moveDir.Magnitude > 0 then
-            moveDir = moveDir.Unit
+            flyPos += moveDir.Unit * flySpeed * dt
         end
 
-        local nextPos = root.Position + (moveDir * flySpeed * dt)
         local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
-        if flatLook.Magnitude < 0.001 then
-            flatLook = root.CFrame.LookVector
-        else
-            flatLook = flatLook.Unit
+        if flatLook.Magnitude > 0.001 then
+            flyLook = flatLook.Unit
         end
 
-        root.CFrame = CFrame.lookAt(nextPos, nextPos + flatLook)
-        root.AssemblyLinearVelocity = Vector3.new(0, math.sin(tick() * 8) * 0.5, 0)
-        root.AssemblyAngularVelocity = Vector3.zero
+        lockVirtualCFrame()
     end)
+
+    -- 2. Kunci ulang tepat setelah physics step agar gravitasi tidak menarik turun & bergetar
+    flyHeartbeatConn = RunService.Heartbeat:Connect(lockVirtualCFrame)
 end
 
 local function toggleFlyMode()
@@ -1039,7 +1063,7 @@ local function toggleFlyMode()
     end
 end
 
-flyToggleObj = addToggle(playerPage, "Stealth Fly [F]", "Swim-State Spoof • WASD / Space / Ctrl", false, function(state)
+flyToggleObj = addToggle(playerPage, "Stealth Fly [F]", "Hover stabil tanpa getar • WASD / Space / Ctrl", false, function(state)
     if state then
         startFlying()
         if not flyEnabled and flyToggleObj then
@@ -1244,6 +1268,7 @@ local function shutdownAndCleanup()
         if hum then
             hum.WalkSpeed = 16
             hum.PlatformStand = false
+            hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
         end
         local root = char:FindFirstChild("HumanoidRootPart")
         if root then
@@ -1358,7 +1383,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v2.5 • Bypass & Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v2.6 • Stable Bypass & Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Pintasan")
 addInfoBanner(infoPage, "[F] Stealth Fly • [RShift] Hide/Show • [X] Matikan Skrip", THEME.Border)
