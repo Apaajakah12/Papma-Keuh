@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v3.2 — AUTO GAME DETECTION & POV SUITE
+    PAPMA KEUH v3.3 — GAME-SPECIFIC ANTI-RUBBERBAND & POV SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -32,23 +32,565 @@ end
 -- ==========================================================
 -- DATABASE PROFIL GAME TERDAFTAR
 -- ==========================================================
--- Jika PlaceId / GameId tidak cocok dengan daftar di bawah,
--- skrip otomatis menampilkan "Not Support" & memuat Basic Mode.
 local GAME_PROFILES = {
     {
         Name = "Criminal Simulator",
         PlaceIds = { 83048653078891 },
         GameId = 10769851460,
-        IncludeBasic = true,
-        DefaultGroundPulse = false,
+        IncludeBasic = false, -- Gunakan modul khusus Anti-Rubberband untuk game ini
         BuildCustomFeatures = function(ctx)
-            ctx.AddSectionHeader(ctx.PlayerPage, "Modul Khusus • " .. ctx.Profile.Name)
-            ctx.AddInfoBanner(
-                ctx.PlayerPage,
-                "Profil Criminal Simulator aktif. Siap ditambahkan fitur khusus sesuai pengaman game.",
-                ctx.Theme.Success,
-                ctx.Theme.Success
-            )
+            local csSpeedEnabled = false
+            local csTargetSpeed = 30
+            local csRubberbandGuard = true
+            local csBurstTimer = 0
+
+            local csFlyEnabled = false
+            local csFlySpeed = 28
+            local csGroundSync = true
+            local csIsSyncing = false
+            local csLastSync = 0
+            local csFlyPos = nil
+            local csFlyLook = Vector3.new(0, 0, -1)
+            local csFlyRenderConn = nil
+            local csFlySteppedConn = nil
+            local csFlyHeartbeatConn = nil
+            local csFlyToggleObj = nil
+
+            local csNoclipEnabled = false
+            local csNoclipConn = nil
+            local csOriginalCollide = {}
+            local csLastPhaseTick = 0
+
+            local csInfJump = false
+            local csSelectedTarget = nil
+            local csTpToken = 0
+
+            local csRayParams = RaycastParams.new()
+            csRayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+            local function csStopFlying()
+                local wasFlying = csFlyEnabled
+                local savedPos = csFlyPos
+                local savedLook = csFlyLook
+
+                csFlyEnabled = false
+                csIsSyncing = false
+                csFlyPos = nil
+
+                if csFlyRenderConn then csFlyRenderConn:Disconnect(); csFlyRenderConn = nil end
+                if csFlySteppedConn then csFlySteppedConn:Disconnect(); csFlySteppedConn = nil end
+                if csFlyHeartbeatConn then csFlyHeartbeatConn:Disconnect(); csFlyHeartbeatConn = nil end
+
+                local char = player.Character
+                if char then
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    local root = char:FindFirstChild("HumanoidRootPart")
+
+                    if hum then
+                        hum.AutoRotate = true
+                        hum.PlatformStand = false
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
+                        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Running, true)
+                        hum:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
+                    end
+
+                    if wasFlying and root and root.Parent then
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        root.AssemblyAngularVelocity = Vector3.zero
+
+                        if hum and hum.Health > 0 then
+                            local origin = savedPos or root.Position
+                            local standOffset = hum.HipHeight + (root.Size.Y * 0.5)
+                            csRayParams.FilterDescendantsInstances = { char }
+                            local floorRay = workspace:Raycast(origin + Vector3.new(0, 1, 0), Vector3.new(0, -(standOffset + 2.5), 0), csRayParams)
+
+                            if floorRay then
+                                local cleanY = floorRay.Position.Y + standOffset + 0.05
+                                local finalPos = Vector3.new(origin.X, math.max(origin.Y, cleanY), origin.Z)
+                                root.CFrame = CFrame.lookAt(finalPos, finalPos + savedLook)
+                                hum:ChangeState(Enum.HumanoidStateType.Running)
+                            else
+                                hum:ChangeState(Enum.HumanoidStateType.Freefall)
+                            end
+
+                            task.defer(function()
+                                if not csFlyEnabled and hum and hum.Parent and hum.Health > 0 then
+                                    local st = hum:GetState()
+                                    if st == Enum.HumanoidStateType.Climbing or st == Enum.HumanoidStateType.GettingUp then
+                                        hum:ChangeState(floorRay and Enum.HumanoidStateType.Running or Enum.HumanoidStateType.Freefall)
+                                    end
+                                end
+                            end)
+                        end
+                    end
+                end
+            end
+
+            local function csStartFlying()
+                csStopFlying()
+                local char = player.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not root or not hum or hum.Health <= 0 then return end
+
+                csFlyEnabled = true
+                csLastSync = tick()
+                csFlyPos = root.Position
+
+                local initLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+                csFlyLook = (initLook.Magnitude > 0.001) and initLook.Unit or Vector3.new(0, 0, -1)
+
+                hum.AutoRotate = false
+                hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                hum:ChangeState(Enum.HumanoidStateType.Freefall)
+
+                csFlyRenderConn = RunService.RenderStepped:Connect(function(dt)
+                    if not csFlyEnabled or not root or not root.Parent or not hum or hum.Health <= 0 then
+                        csStopFlying()
+                        if csFlyToggleObj then csFlyToggleObj.Set(false, true) end
+                        return
+                    end
+
+                    local cam = workspace.CurrentCamera
+                    if cam then
+                        local moveDir = Vector3.zero
+                        if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir += cam.CFrame.LookVector end
+                        if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir -= cam.CFrame.LookVector end
+                        if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir -= cam.CFrame.RightVector end
+                        if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir += cam.CFrame.RightVector end
+                        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir += Vector3.new(0, 1, 0) end
+                        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+                            moveDir -= Vector3.new(0, 1, 0)
+                        end
+
+                        if moveDir.Magnitude > 0 then
+                            local effectiveFlySpd = csRubberbandGuard and math.min(csFlySpeed, 31) or csFlySpeed
+                            csFlyPos += moveDir.Unit * effectiveFlySpd * dt
+                        end
+
+                        local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+                        if flatLook.Magnitude > 0.001 then
+                            csFlyLook = flatLook.Unit
+                        end
+                    end
+
+                    -- Sinkronisasi posisi tanah tiap 0.95s agar server tidak menarik karakter ke belakang
+                    if csGroundSync and not csIsSyncing and (tick() - csLastSync >= 0.95) then
+                        csLastSync = tick()
+                        csRayParams.FilterDescendantsInstances = { char }
+                        local rayRes = workspace:Raycast(csFlyPos, Vector3.new(0, -1000, 0), csRayParams)
+                        if rayRes and rayRes.Distance > 5 then
+                            csIsSyncing = true
+                            task.spawn(function()
+                                if csFlyEnabled and root and root.Parent and csFlyPos then
+                                    local standOffset = hum.HipHeight + (root.Size.Y * 0.5)
+                                    local syncPos = rayRes.Position + Vector3.new(0, standOffset + 0.1, 0)
+                                    root.CFrame = CFrame.lookAt(syncPos, syncPos + csFlyLook)
+                                    root.AssemblyLinearVelocity = Vector3.new(0, -0.5, 0)
+                                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                                    task.wait(0.04)
+                                    if csFlyEnabled and hum and hum.Parent then
+                                        hum:ChangeState(Enum.HumanoidStateType.Freefall)
+                                    end
+                                end
+                                csIsSyncing = false
+                            end)
+                        end
+                    end
+
+                    if not csIsSyncing then
+                        root.CFrame = CFrame.lookAt(csFlyPos, csFlyPos + csFlyLook)
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        root.AssemblyAngularVelocity = Vector3.zero
+                    end
+                end)
+
+                csFlySteppedConn = RunService.Stepped:Connect(function(_, stepDt)
+                    if not csFlyEnabled or csIsSyncing or not csFlyPos or not root or not root.Parent then return end
+                    root.CFrame = CFrame.lookAt(csFlyPos, csFlyPos + csFlyLook)
+                    root.AssemblyLinearVelocity = Vector3.new(0, workspace.Gravity * stepDt * 0.5, 0)
+                    root.AssemblyAngularVelocity = Vector3.zero
+                end)
+
+                csFlyHeartbeatConn = RunService.Heartbeat:Connect(function()
+                    if not csFlyEnabled or csIsSyncing or not csFlyPos or not root or not root.Parent then return end
+                    root.CFrame = CFrame.lookAt(csFlyPos, csFlyPos + csFlyLook)
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                end)
+            end
+
+            local function csToggleFly()
+                if csFlyEnabled then
+                    csStopFlying()
+                    if csFlyToggleObj then csFlyToggleObj.Set(false, true) end
+                else
+                    csStartFlying()
+                    if csFlyToggleObj then csFlyToggleObj.Set(csFlyEnabled, true) end
+                end
+            end
+
+            local function csDisableNoclip()
+                csNoclipEnabled = false
+                if csNoclipConn then
+                    csNoclipConn:Disconnect()
+                    csNoclipConn = nil
+                end
+                for part, wasCollidable in pairs(csOriginalCollide) do
+                    if part and part.Parent and part:IsA("BasePart") then
+                        part.CanCollide = wasCollidable
+                    end
+                end
+                table.clear(csOriginalCollide)
+                if player.Character then
+                    local root = player.Character:FindFirstChild("HumanoidRootPart")
+                    if root then root.CanCollide = true end
+                end
+            end
+
+            -- Daftarkan hotkey [F] & cleanup ke sistem inti
+            ctx.SetCustomFlyToggle(csToggleFly)
+            ctx.RegisterCleanup(function()
+                csSpeedEnabled = false
+                csInfJump = false
+                csStopFlying()
+                csDisableNoclip()
+            end)
+
+            ctx.TrackConnection(player.CharacterAdded:Connect(function()
+                csStopFlying()
+                if csFlyToggleObj then csFlyToggleObj.Set(false, true) end
+            end))
+
+            -- Loop Gerak Anti-Rubberband (Menjaga WalkSpeed legal & mengatur Pulse-Stride)
+            ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
+                local char = player.Character
+                if not char then return end
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                local root = char:FindFirstChild("HumanoidRootPart")
+                if not hum or not root or hum.Health <= 0 then return end
+
+                if csFlyEnabled or hum.SeatPart ~= nil then return end
+
+                local moveDir = hum.MoveDirection
+                if moveDir.Magnitude <= 0.01 then
+                    csBurstTimer = 0
+                    return
+                end
+
+                local unitDir = moveDir.Unit
+                local currentVel = root.AssemblyLinearVelocity
+
+                -- Jika Noclip aktif, batasi langkah ke 20 studs/s agar raycast server tidak mental
+                if csNoclipEnabled then
+                    root.AssemblyLinearVelocity = Vector3.new(unitDir.X * 20, currentVel.Y, unitDir.Z * 20)
+                    return
+                end
+
+                if not csSpeedEnabled then return end
+
+                -- Pertahankan properti WalkSpeed tetap pada nilai legal (16) agar tidak terdeteksi
+                if hum.WalkSpeed > 24 then
+                    hum.WalkSpeed = 16
+                end
+
+                local appliedSpeed = csTargetSpeed
+                if csRubberbandGuard and csTargetSpeed > 31 then
+                    -- Pulse-Stride: 0.10s burst cepat + 0.15s glide aman agar rata-rata < 32.5 studs/s
+                    csBurstTimer = (csBurstTimer + dt) % 0.25
+                    if csBurstTimer > 0.10 then
+                        appliedSpeed = 22
+                    end
+                end
+
+                local state = hum:GetState()
+                if state ~= Enum.HumanoidStateType.Climbing and state ~= Enum.HumanoidStateType.Swimming then
+                    root.AssemblyLinearVelocity = Vector3.new(
+                        unitDir.X * appliedSpeed,
+                        currentVel.Y,
+                        unitDir.Z * appliedSpeed
+                    )
+                end
+            end))
+
+            -- ======================================================
+            -- UI KHUSUS CRIMINAL SIMULATOR
+            -- ======================================================
+            ctx.AddSectionHeader(ctx.PlayerPage, "Anti-Rubberband • Criminal Simulator")
+
+            ctx.AddToggle(ctx.PlayerPage, "Anti-Rubberband Guard", "Cegah tarik balik server saat Speed > 32 & Fly", true, function(state)
+                csRubberbandGuard = state
+            end)
+
+            ctx.AddToggle(ctx.PlayerPage, "Stealth Speed", "Lari cepat tanpa ubah WalkSpeed asli", false, function(state)
+                csSpeedEnabled = state
+                csBurstTimer = 0
+            end)
+
+            ctx.AddSlider(ctx.PlayerPage, "Kecepatan Lari (Aman ≤31)", 16, 65, 30, "WS", function(val)
+                csTargetSpeed = val
+            end)
+
+            ctx.AddSectionHeader(ctx.PlayerPage, "Stealth Fly (Synced)")
+
+            csFlyToggleObj = ctx.AddToggle(ctx.PlayerPage, "Stealth Fly [F]", "Terbang sinkron tanah • Mendarat mulus", false, function(state)
+                if state then
+                    csStartFlying()
+                    if not csFlyEnabled and csFlyToggleObj then
+                        csFlyToggleObj.Set(false, true)
+                    end
+                else
+                    csStopFlying()
+                end
+            end)
+
+            ctx.AddToggle(ctx.PlayerPage, "Auto Ground-Sync", "Sinkron posisi tiap 0.95s agar tidak mental balik", true, function(state)
+                csGroundSync = state
+            end)
+
+            ctx.AddSlider(ctx.PlayerPage, "Kecepatan Terbang (Aman ≤31)", 16, 60, 28, "SPD", function(val)
+                csFlySpeed = val
+            end)
+
+            ctx.AddSectionHeader(ctx.PlayerPage, "Smart Phase Noclip")
+
+            ctx.AddToggle(ctx.PlayerPage, "Phase Noclip", "Tembus pintu/dinding tipis anti-tarik balik", false, function(state)
+                if state then
+                    csNoclipEnabled = true
+                    if not csNoclipConn then
+                        csNoclipConn = RunService.Stepped:Connect(function()
+                            local char = player.Character
+                            if not char then return end
+
+                            for _, part in ipairs(char:GetDescendants()) do
+                                if part:IsA("BasePart") and part.CanCollide then
+                                    csOriginalCollide[part] = true
+                                    part.CanCollide = false
+                                end
+                            end
+
+                            local root = char:FindFirstChild("HumanoidRootPart")
+                            local hum = char:FindFirstChildOfClass("Humanoid")
+                            if root and hum and hum.MoveDirection.Magnitude > 0.1 and (tick() - csLastPhaseTick >= 0.22) then
+                                local dir = hum.MoveDirection.Unit
+                                csRayParams.FilterDescendantsInstances = { char }
+                                local hitWall = workspace:Raycast(root.Position, dir * 2.2, csRayParams)
+                                if hitWall and hitWall.Instance and hitWall.Instance.CanCollide then
+                                    -- Cek ketebalan dinding dari arah berlawanan (maks 6.5 studs)
+                                    local backOrigin = hitWall.Position + (dir * 6.5)
+                                    local backHit = workspace:Raycast(backOrigin, -dir * 6.5, csRayParams)
+                                    if backHit and backHit.Instance == hitWall.Instance then
+                                        local exitPos = backHit.Position + (dir * 1.4)
+                                        local spaceCheck = workspace:Raycast(exitPos + Vector3.new(0, 2, 0), Vector3.new(0, -4, 0), csRayParams)
+                                        if spaceCheck then
+                                            csLastPhaseTick = tick()
+                                            local targetPos = Vector3.new(exitPos.X, root.Position.Y, exitPos.Z)
+                                            root.CFrame = CFrame.lookAt(targetPos, targetPos + dir)
+                                            if csFlyEnabled then csFlyPos = targetPos end
+                                        end
+                                    end
+                                end
+                            end
+                        end)
+                    end
+                else
+                    csDisableNoclip()
+                end
+            end)
+
+            -- Teleportasi Pemain (Sinkron dengan CS Fly)
+            ctx.AddSectionHeader(ctx.PlayerPage, "Teleportasi Pemain")
+
+            local tpCard = Instance.new("Frame", ctx.PlayerPage)
+            tpCard.Size = UDim2.new(1, 0, 0, 38)
+            tpCard.BackgroundColor3 = ctx.Theme.BgCard
+            tpCard.BorderSizePixel = 0
+            Instance.new("UICorner", tpCard).CornerRadius = UDim.new(0, 7)
+            local tpStroke = Instance.new("UIStroke", tpCard)
+            tpStroke.Color = ctx.Theme.Border
+            tpStroke.Thickness = 0.8
+
+            local tpTitle = Instance.new("TextLabel", tpCard)
+            tpTitle.Position = UDim2.new(0, 10, 0, 5)
+            tpTitle.Size = UDim2.new(1, -144, 0, 14)
+            tpTitle.BackgroundTransparency = 1
+            tpTitle.Text = "Teleport ke Player"
+            tpTitle.TextColor3 = ctx.Theme.TextPrimary
+            tpTitle.TextXAlignment = Enum.TextXAlignment.Left
+            tpTitle.Font = Enum.Font.GothamBold
+            tpTitle.TextSize = 10.5
+
+            local tpSub = Instance.new("TextLabel", tpCard)
+            tpSub.Position = UDim2.new(0, 10, 0, 20)
+            tpSub.Size = UDim2.new(1, -144, 0, 13)
+            tpSub.BackgroundTransparency = 1
+            tpSub.Text = "Target: Belum dipilih"
+            tpSub.TextColor3 = ctx.Theme.TextMuted
+            tpSub.TextXAlignment = Enum.TextXAlignment.Left
+            tpSub.TextTruncate = Enum.TextTruncate.AtEnd
+            tpSub.Font = Enum.Font.Gotham
+            tpSub.TextSize = 8.8
+
+            local selectBtn = Instance.new("TextButton", tpCard)
+            selectBtn.Position = UDim2.new(1, -128, 0.5, -10.5)
+            selectBtn.Size = UDim2.new(0, 62, 0, 21)
+            selectBtn.BackgroundColor3 = ctx.Theme.BgInput
+            selectBtn.Text = "PILIH ▾"
+            selectBtn.TextColor3 = ctx.Theme.TextPrimary
+            selectBtn.Font = Enum.Font.GothamBold
+            selectBtn.TextSize = 9
+            Instance.new("UICorner", selectBtn).CornerRadius = UDim.new(0, 5)
+
+            local execBtn = Instance.new("TextButton", tpCard)
+            execBtn.Position = UDim2.new(1, -60, 0.5, -10.5)
+            execBtn.Size = UDim2.new(0, 50, 0, 21)
+            execBtn.BackgroundColor3 = ctx.Theme.Accent
+            execBtn.Text = "TP"
+            execBtn.TextColor3 = Color3.fromRGB(10, 14, 20)
+            execBtn.Font = Enum.Font.GothamBlack
+            execBtn.TextSize = 9.5
+            Instance.new("UICorner", execBtn).CornerRadius = UDim.new(0, 5)
+
+            local dropFrame = Instance.new("Frame", ctx.PlayerPage)
+            dropFrame.Size = UDim2.new(1, 0, 0, 118)
+            dropFrame.BackgroundColor3 = ctx.Theme.BgCard
+            dropFrame.BorderSizePixel = 0
+            dropFrame.Visible = false
+            Instance.new("UICorner", dropFrame).CornerRadius = UDim.new(0, 7)
+            local dropStroke = Instance.new("UIStroke", dropFrame)
+            dropStroke.Color = ctx.Theme.AccentDark
+            dropStroke.Thickness = 0.8
+
+            local searchBox = Instance.new("TextBox", dropFrame)
+            searchBox.Position = UDim2.new(0, 8, 0, 7)
+            searchBox.Size = UDim2.new(1, -16, 0, 22)
+            searchBox.BackgroundColor3 = ctx.Theme.BgInput
+            searchBox.PlaceholderText = "Cari nama / @username..."
+            searchBox.Text = ""
+            searchBox.TextColor3 = ctx.Theme.TextPrimary
+            searchBox.Font = Enum.Font.Gotham
+            searchBox.TextSize = 9.5
+            searchBox.ClearTextOnFocus = false
+            Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 5)
+
+            local scroll = Instance.new("ScrollingFrame", dropFrame)
+            scroll.Position = UDim2.new(0, 8, 0, 34)
+            scroll.Size = UDim2.new(1, -16, 1, -41)
+            scroll.BackgroundTransparency = 1
+            scroll.BorderSizePixel = 0
+            scroll.ScrollBarThickness = 2
+            scroll.ScrollBarImageColor3 = ctx.Theme.Accent
+            scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+
+            local listLayout = Instance.new("UIListLayout", scroll)
+            listLayout.Padding = UDim.new(0, 3)
+
+            local function getTargetText()
+                if csSelectedTarget and csSelectedTarget.Parent == Players then
+                    return string.format("Target: %s (@%s)", csSelectedTarget.DisplayName, csSelectedTarget.Name)
+                end
+                return "Target: Belum dipilih"
+            end
+
+            local function setTpStatus(msg, col)
+                csTpToken += 1
+                local tok = csTpToken
+                tpSub.TextColor3 = col
+                tpSub.Text = msg
+                task.delay(1.8, function()
+                    if csTpToken == tok and tpSub and tpSub.Parent then
+                        tpSub.TextColor3 = ctx.Theme.TextMuted
+                        tpSub.Text = getTargetText()
+                    end
+                end)
+            end
+
+            local function refreshList()
+                for _, ch in ipairs(scroll:GetChildren()) do
+                    if ch:IsA("TextButton") or ch:IsA("TextLabel") then ch:Destroy() end
+                end
+                local q = searchBox.Text:match("^%s*(.-)%s*$"):lower()
+                local cnt = 0
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    if plr ~= player then
+                        if q == "" or plr.DisplayName:lower():find(q, 1, true) or plr.Name:lower():find(q, 1, true) then
+                            cnt += 1
+                            local btn = Instance.new("TextButton", scroll)
+                            btn.Size = UDim2.new(1, -4, 0, 22)
+                            btn.BackgroundColor3 = (csSelectedTarget == plr) and ctx.Theme.AccentDark or ctx.Theme.BgInput
+                            btn.Text = string.format("  %s (@%s)", plr.DisplayName, plr.Name)
+                            btn.TextColor3 = ctx.Theme.TextPrimary
+                            btn.TextXAlignment = Enum.TextXAlignment.Left
+                            btn.Font = Enum.Font.GothamMedium
+                            btn.TextSize = 9.2
+                            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+                            btn.MouseButton1Click:Connect(function()
+                                csSelectedTarget = plr
+                                tpSub.TextColor3 = ctx.Theme.TextMuted
+                                tpSub.Text = getTargetText()
+                                dropFrame.Visible = false
+                                selectBtn.Text = "PILIH ▾"
+                            end)
+                        end
+                    end
+                end
+            end
+
+            selectBtn.MouseButton1Click:Connect(function()
+                dropFrame.Visible = not dropFrame.Visible
+                selectBtn.Text = dropFrame.Visible and "TUTUP ▴" or "PILIH ▾"
+                if dropFrame.Visible then refreshList() end
+            end)
+
+            searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+                if dropFrame.Visible then refreshList() end
+            end)
+
+            execBtn.MouseButton1Click:Connect(function()
+                if not csSelectedTarget or csSelectedTarget.Parent ~= Players then
+                    dropFrame.Visible = true
+                    selectBtn.Text = "TUTUP ▴"
+                    refreshList()
+                    setTpStatus("Pilih pemain dulu!", ctx.Theme.Accent)
+                    return
+                end
+                local char = player.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local tRoot = csSelectedTarget.Character and csSelectedTarget.Character:FindFirstChild("HumanoidRootPart")
+                if not root or not hum or not tRoot then
+                    setTpStatus("Target tidak tersedia!", ctx.Theme.Danger)
+                    return
+                end
+                if hum.Sit then hum.Sit = false end
+                local dest = tRoot.CFrame * CFrame.new(0, 1.5, 3)
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.CFrame = dest
+                if csFlyEnabled then csFlyPos = dest.Position end
+                setTpStatus("Berhasil TP ke @" .. csSelectedTarget.Name, ctx.Theme.Success)
+            end)
+
+            ctx.AddSectionHeader(ctx.PlayerPage, "Utilitas Tambahan")
+
+            ctx.AddToggle(ctx.PlayerPage, "Infinite Jump", "Lompat tanpa batas di udara", false, function(state)
+                csInfJump = state
+            end)
+
+            ctx.TrackConnection(UserInputService.JumpRequest:Connect(function()
+                if csInfJump and player.Character then
+                    local hum = player.Character:FindFirstChildOfClass("Humanoid")
+                    if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+                end
+            end))
+
+            ctx.AddActionButton(ctx.PlayerPage, "Reset Karakter", "Respawn instan jika tersangkut", "RESPAWN", ctx.Theme.Danger, function()
+                csStopFlying()
+                if csFlyToggleObj then csFlyToggleObj.Set(false, true) end
+                local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                if hum then hum.Health = 0 end
+            end)
         end,
     },
 }
@@ -89,6 +631,13 @@ local activeConnections = {}
 local function trackConnection(conn)
     table.insert(activeConnections, conn)
     return conn
+end
+
+local customCleanupCallbacks = {}
+local function registerCustomCleanup(fn)
+    if type(fn) == "function" then
+        table.insert(customCleanupCallbacks, fn)
+    end
 end
 
 local function cleanupAllConnections()
@@ -493,7 +1042,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.2)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.3)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -991,11 +1540,10 @@ local aimPage = createTab("Aim", "🎯", 2)
 local settingsPage = createTab("Settings", "⚙️", 3)
 local infoPage = createTab("Info", "ℹ️", 4)
 
--- Banner status deteksi game di bagian atas tab Player
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Modul khusus aktif)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Anti-Rubberband Aktif)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -1009,7 +1557,7 @@ else
 end
 
 -- ==========================================================
--- VARIABEL KONTROL UTAMA (TERAKSES OLEH PROFIL & CLEANUP)
+-- VARIABEL KONTROL BASIC MODE
 -- ==========================================================
 local speedEnabled = false
 local customWalkSpeed = 50
@@ -1028,6 +1576,8 @@ local selectedTargetPlayer = nil
 local infJumpEnabled = false
 local antiAfkEnabled = false
 
+local customFlyToggleHandler = nil
+
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
@@ -1040,18 +1590,9 @@ local function stopFlying()
     isPulsingGround = false
     flyPos = nil
 
-    if flyRenderConn then
-        flyRenderConn:Disconnect()
-        flyRenderConn = nil
-    end
-    if flySteppedConn then
-        flySteppedConn:Disconnect()
-        flySteppedConn = nil
-    end
-    if flyHeartbeatConn then
-        flyHeartbeatConn:Disconnect()
-        flyHeartbeatConn = nil
-    end
+    if flyRenderConn then flyRenderConn:Disconnect(); flyRenderConn = nil end
+    if flySteppedConn then flySteppedConn:Disconnect(); flySteppedConn = nil end
+    if flyHeartbeatConn then flyHeartbeatConn:Disconnect(); flyHeartbeatConn = nil end
 
     local char = player.Character
     if char then
@@ -1133,21 +1674,11 @@ local function startFlying()
         local cam = workspace.CurrentCamera
         if cam then
             local moveDir = Vector3.zero
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) then
-                moveDir += cam.CFrame.LookVector
-            end
-            if UserInputService:IsKeyDown(Enum.KeyCode.S) then
-                moveDir -= cam.CFrame.LookVector
-            end
-            if UserInputService:IsKeyDown(Enum.KeyCode.A) then
-                moveDir -= cam.CFrame.RightVector
-            end
-            if UserInputService:IsKeyDown(Enum.KeyCode.D) then
-                moveDir += cam.CFrame.RightVector
-            end
-            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-                moveDir += Vector3.new(0, 1, 0)
-            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir += cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir -= cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir -= cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir += cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir += Vector3.new(0, 1, 0) end
             if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
                 moveDir -= Vector3.new(0, 1, 0)
             end
@@ -1203,6 +1734,10 @@ local function startFlying()
 end
 
 local function toggleFlyMode()
+    if customFlyToggleHandler then
+        customFlyToggleHandler()
+        return
+    end
     if flyEnabled then
         stopFlying()
         if flyToggleObj then flyToggleObj.Set(false, true) end
@@ -1231,10 +1766,9 @@ if activeGameProfile and type(activeGameProfile.BuildCustomFeatures) == "functio
         AddSlider = addSlider,
         AddActionButton = addActionButton,
         TrackConnection = trackConnection,
-        SetFlyPos = function(newPos)
-            if flyEnabled then
-                flyPos = newPos
-            end
+        RegisterCleanup = registerCustomCleanup,
+        SetCustomFlyToggle = function(fn)
+            customFlyToggleHandler = fn
         end,
     }
     local ok, err = pcall(activeGameProfile.BuildCustomFeatures, customContext)
@@ -1318,9 +1852,6 @@ if shouldLoadBasic then
         flySpeed = val
     end)
 
-    -- ----------------------------------------------------------
-    -- TELEPORT KE PLAYER LAIN (SINKRON DENGAN STEALTH FLY)
-    -- ----------------------------------------------------------
     addSectionHeader(playerPage, "Teleportasi Pemain")
 
     local tpStatusToken = 0
@@ -1640,7 +2171,7 @@ trackConnection(UserInputService.InputBegan:Connect(function(input, gameProcesse
 
     if input.KeyCode == Enum.KeyCode.RightShift then
         toggleMainVisibility()
-    elseif input.KeyCode == Enum.KeyCode.F and shouldLoadBasic then
+    elseif input.KeyCode == Enum.KeyCode.F then
         toggleFlyMode()
     end
 end))
@@ -1741,6 +2272,11 @@ local function shutdownAndCleanup()
     antiAfkEnabled = false
     groundPulseEnabled = false
     selectedTargetPlayer = nil
+
+    for _, fn in ipairs(customCleanupCallbacks) do
+        pcall(fn)
+    end
+    table.clear(customCleanupCallbacks)
 
     setCursorOverride(false)
     stopFlying()
@@ -1874,7 +2410,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v3.2 • Auto Game Detection & POV Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v3.3 • Game-Specific Anti-Rubberband & POV Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
