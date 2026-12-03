@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v3.0 — ZERO-JITTER & CLEAN-LANDING SUITE
+    PAPMA KEUH v3.1 — POV CURSOR SUPPORT & ZERO-JITTER SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -72,6 +72,74 @@ local THEME = {
     DangerBg    = Color3.fromRGB(42, 20, 26),
 }
 
+-- ==========================================================
+-- SMART POV CURSOR UNLOCK & FALLBACK POINTER
+-- ==========================================================
+local cursorOverrideActive = false
+local savedMouseBehavior = UserInputService.MouseBehavior
+local savedMouseIconEnabled = UserInputService.MouseIconEnabled
+
+local cursorDot = Instance.new("Frame", screenGui)
+cursorDot.Name = "PovFallbackCursor"
+cursorDot.Size = UDim2.new(0, 8, 0, 8)
+cursorDot.AnchorPoint = Vector2.new(0.5, 0.5)
+cursorDot.BackgroundColor3 = THEME.Accent
+cursorDot.BorderSizePixel = 0
+cursorDot.Active = false
+cursorDot.Visible = false
+cursorDot.ZIndex = 100
+Instance.new("UICorner", cursorDot).CornerRadius = UDim.new(1, 0)
+local cursorDotStroke = Instance.new("UIStroke", cursorDot)
+cursorDotStroke.Color = Color3.fromRGB(10, 14, 20)
+cursorDotStroke.Thickness = 1.2
+
+local function attachModalAnchor(parentFrame)
+    local anchor = Instance.new("TextButton", parentFrame)
+    anchor.Name = "ModalCursorAnchor"
+    anchor.Size = UDim2.new(0, 0, 0, 0)
+    anchor.BackgroundTransparency = 1
+    anchor.Text = ""
+    anchor.Active = false
+    anchor.Selectable = false
+    anchor.Modal = true
+    return anchor
+end
+
+local function setCursorOverride(enable)
+    if enable == cursorOverrideActive then return end
+    cursorOverrideActive = enable
+
+    if enable then
+        savedMouseBehavior = UserInputService.MouseBehavior
+        savedMouseIconEnabled = UserInputService.MouseIconEnabled
+        pcall(function()
+            UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+            UserInputService.MouseIconEnabled = true
+        end)
+        local mPos = UserInputService:GetMouseLocation()
+        cursorDot.Position = UDim2.fromOffset(mPos.X, mPos.Y)
+        cursorDot.Visible = true
+    else
+        cursorDot.Visible = false
+        pcall(function()
+            UserInputService.MouseBehavior = savedMouseBehavior
+            UserInputService.MouseIconEnabled = savedMouseIconEnabled
+        end)
+    end
+end
+
+trackConnection(RunService.RenderStepped:Connect(function()
+    if not cursorOverrideActive then return end
+    if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+    end
+    if not UserInputService.MouseIconEnabled then
+        UserInputService.MouseIconEnabled = true
+    end
+    local mPos = UserInputService:GetMouseLocation()
+    cursorDot.Position = UDim2.fromOffset(mPos.X, mPos.Y)
+end))
+
 local function enableSmoothDrag(frame, dragHandle)
     dragHandle = dragHandle or frame
     local dragging, dragInput, dragStart, startPos
@@ -109,7 +177,7 @@ local function enableSmoothDrag(frame, dragHandle)
 end
 
 -- ==========================================================
--- TAHAP 1: PASSWORD GATE (BEBAS RACE CONDITION)
+-- TAHAP 1: PASSWORD GATE (DENGAN DUKUNGAN POV CURSOR)
 -- ==========================================================
 local function awaitPasswordValidation()
     local authPassed = false
@@ -123,6 +191,9 @@ local function awaitPasswordValidation()
     authFrame.BackgroundColor3 = THEME.BgMain
     authFrame.BorderSizePixel = 0
     Instance.new("UICorner", authFrame).CornerRadius = UDim.new(0, 11)
+    attachModalAnchor(authFrame)
+
+    setCursorOverride(true)
 
     local authScale = Instance.new("UIScale", authFrame)
     authScale.Scale = 0.94
@@ -260,6 +331,7 @@ local function awaitPasswordValidation()
     end
 
     if closedManually then
+        setCursorOverride(false)
         cleanupAllConnections()
         if screenGui and screenGui.Parent then
             screenGui:Destroy()
@@ -341,7 +413,7 @@ Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 local steps = {
     { pct = 0.45, text = "Mengunci Zero-Jitter Stabilizer...", waitTime = 0.18 },
-    { pct = 0.85, text = "Menyiapkan UI & Clean Landing...", waitTime = 0.18 },
+    { pct = 0.85, text = "Menyiapkan POV Cursor & UI...", waitTime = 0.18 },
     { pct = 1.00, text = "Siap digunakan!", waitTime = 0.16 },
 }
 
@@ -367,7 +439,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.0)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.1)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -391,6 +463,10 @@ mainFrame.BackgroundColor3 = THEME.BgMain
 mainFrame.BorderSizePixel = 0
 mainFrame.ClipsDescendants = true
 Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 11)
+attachModalAnchor(mainFrame)
+
+-- Pastikan cursor override aktif saat hub utama muncul
+setCursorOverride(true)
 
 local mainStroke = Instance.new("UIStroke", mainFrame)
 mainStroke.Color = THEME.Border
@@ -471,6 +547,7 @@ local function toggleMainVisibility(show)
     if show == nil then show = not mainFrame.Visible end
     mainFrame.Visible = show
     floatingBtn.Visible = not show
+    setCursorOverride(show)
     if show then
         mainScale.Scale = 0.94
         pcall(function()
@@ -976,7 +1053,6 @@ local function stopFlying()
                 local floorRay = workspace:Raycast(checkOrigin + Vector3.new(0, 1, 0), Vector3.new(0, -(standOffset + 2.5), 0), rayParams)
 
                 if floorRay then
-                    -- Pastikan kaki mendarat tepat di atas lantai tanpa terjepit
                     local cleanY = floorRay.Position.Y + standOffset + 0.05
                     local finalPos = Vector3.new(checkOrigin.X, math.max(checkOrigin.Y, cleanY), checkOrigin.Z)
                     root.CFrame = CFrame.lookAt(finalPos, finalPos + savedLook)
@@ -985,7 +1061,6 @@ local function stopFlying()
                     hum:ChangeState(Enum.HumanoidStateType.Freefall)
                 end
 
-                -- Konfirmasi di frame berikutnya agar Humanoid benar-benar keluar dari Climbing
                 task.defer(function()
                     if not flyEnabled and hum and hum.Parent and hum.Health > 0 then
                         local st = hum:GetState()
@@ -1556,6 +1631,7 @@ local function shutdownAndCleanup()
     groundPulseEnabled = false
     selectedTargetPlayer = nil
 
+    setCursorOverride(false)
     stopFlying()
     disableNoclipAndRestore()
 
@@ -1687,7 +1763,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v3.0 • Zero-Jitter & Clean-Landing Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v3.1 • POV Cursor Support & Zero-Jitter Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Pintasan")
 addInfoBanner(infoPage, "[F] Stealth Fly • [RShift] Hide/Show • [X] Matikan Skrip", THEME.Border)
