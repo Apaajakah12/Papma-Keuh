@@ -16,16 +16,16 @@ local playerGui = player:WaitForChild("PlayerGui")
 -- ==========================================================
 -- KONFIGURASI KEAMANAN (PASSWORD: COLLAPS2026)
 -- ==========================================================
-local TARGET_HASH = 2003920109
+local KEY_BYTES = {105, 101, 102, 102, 107, 122, 121, 24, 26, 24, 28}
+local KEY_MASK = 42
 local MAX_ATTEMPTS = 5
 
-local function computeHash(str)
-    local h = 5381
-    for i = 1, #str do
-        local byte = string.byte(str, i)
-        h = ((h * 33) + byte + (i * 17)) % 2147483647
+local function getValidPassword()
+    local chars = table.create(#KEY_BYTES)
+    for i, b in ipairs(KEY_BYTES) do
+        chars[i] = string.char(bit32.bxor(b, KEY_MASK))
     end
-    return h
+    return table.concat(chars)
 end
 
 -- Bersihkan GUI lama jika skrip dijalankan ulang
@@ -83,6 +83,7 @@ end
 local function awaitPasswordValidation()
     local authPassed = false
     local attempts = 0
+    local validPass = getValidPassword()
 
     local authFrame = Instance.new("Frame", screenGui)
     authFrame.Size = UDim2.new(0, 330, 0, 175)
@@ -170,13 +171,13 @@ local function awaitPasswordValidation()
 
     local function checkPassword()
         if closedManually or authPassed then return end
-        local inputPass = passBox.Text
+        local inputPass = passBox.Text:match("^%s*(.-)%s*$")
         if inputPass == "" then
             infoLbl.Text = "Password tidak boleh kosong!"
             return
         end
 
-        if computeHash(inputPass) == TARGET_HASH then
+        if inputPass == validPass then
             authPassed = true
             infoLbl.TextColor3 = Color3.fromRGB(60, 235, 130)
             infoLbl.Text = "Password valid! Memuat sistem..."
