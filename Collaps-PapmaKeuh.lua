@@ -14,12 +14,9 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- ==========================================================
--- KONFIGURASI KEAMANAN (PASSWORD SYSTEM)
+-- KONFIGURASI KEAMANAN (PASSWORD: COLLAPS2026)
 -- ==========================================================
--- Password aktif saat ini: "COLLAPS2026"
--- Sistem mencocokkan nilai checksum/hash sehingga tidak mengekspos
--- logika perbandingan sederhana. Ubah angka di bawah jika mengganti password.
-local TARGET_HASH = 109482719 -- Hash untuk "COLLAPS2026"
+local TARGET_HASH = 2003920109
 local MAX_ATTEMPTS = 5
 
 local function computeHash(str)
@@ -31,11 +28,7 @@ local function computeHash(str)
     return h
 end
 
--- Helper: Jika Anda ingin mengganti password, jalankan baris di bawah di Console
--- untuk mendapatkan angka hash baru, lalu ganti nilai TARGET_HASH di atas:
--- print(computeHash("PASSWORD_BARU_ANDA"))
-
--- Bersihkan instance GUI lama jika skrip dieksekusi ulang
+-- Bersihkan GUI lama jika skrip dijalankan ulang
 if playerGui:FindFirstChild("PapmaKeuhUniversal") then
     playerGui.PapmaKeuhUniversal:Destroy()
 end
@@ -47,7 +40,6 @@ screenGui.IgnoreGuiInset = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
--- Fungsi Helper Drag Modern (Pengganti .Draggable yang deprecated)
 local function enableSmoothDrag(frame, dragHandle)
     dragHandle = dragHandle or frame
     local dragging, dragInput, dragStart, startPos
@@ -86,7 +78,7 @@ local function enableSmoothDrag(frame, dragHandle)
 end
 
 -- ==========================================================
--- TAHAP 1: PASSWORD GATE (VERIFIKASI AKSES UNIVERSAL)
+-- TAHAP 1: LAYAR INPUT PASSWORD
 -- ==========================================================
 local function awaitPasswordValidation()
     local authPassed = false
@@ -222,13 +214,12 @@ local function awaitPasswordValidation()
     return authPassed
 end
 
--- Hentikan seluruh skrip jika password tidak valid atau jendela ditutup
 if not awaitPasswordValidation() then
     return
 end
 
 -- ==========================================================
--- TAHAP 2: LOADING GUI SIMPEL & KEREN
+-- TAHAP 2: LOADING GUI
 -- ==========================================================
 local loaderFrame = Instance.new("Frame", screenGui)
 loaderFrame.Size = UDim2.new(0, 320, 0, 125)
@@ -312,7 +303,7 @@ task.wait(0.28)
 loaderFrame:Destroy()
 
 -- ==========================================================
--- TAHAP 3: PANEL UNIVERSAL PAPMA KEUH
+-- TAHAP 3: PANEL KONTROL UNIVERSAL
 -- ==========================================================
 local toggleBtn = Instance.new("TextButton", screenGui)
 toggleBtn.Position = UDim2.new(0, 16, 0, 60)
@@ -338,7 +329,6 @@ local panelStroke = Instance.new("UIStroke", panel)
 panelStroke.Color = Color3.fromRGB(50, 60, 75)
 panelStroke.Thickness = 1
 
--- Header bar untuk drag panel dengan mulus
 local topBar = Instance.new("Frame", panel)
 topBar.Size = UDim2.new(1, 0, 0, 26)
 topBar.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
@@ -381,7 +371,7 @@ local function makeBtn(text, yPos, color, callback)
     return b
 end
 
--- 1. Speed Boost Toggle (Tahan Respawn)
+-- 1. Speed Boost
 local speedOn = false
 local speedBtn
 speedBtn = makeBtn("⚡ Speed Boost: OFF", 34, Color3.fromRGB(35, 115, 220), function()
@@ -401,7 +391,7 @@ player.CharacterAdded:Connect(function(char)
     end
 end)
 
--- 2. Infinite Jump Toggle
+-- 2. Infinite Jump
 local infJump = false
 local jumpBtn
 jumpBtn = makeBtn("🚀 Infinite Jump: OFF", 68, Color3.fromRGB(30, 165, 85), function()
@@ -418,7 +408,7 @@ UserInputService.JumpRequest:Connect(function()
     end
 end)
 
--- 3. Noclip Toggle (Hemat Performa: Koneksi aktif hanya saat ON)
+-- 3. Noclip
 local noclipConn = nil
 local noclipBtn
 noclipBtn = makeBtn("👻 Noclip (Tembus): OFF", 102, Color3.fromRGB(145, 45, 215), function()
@@ -440,13 +430,13 @@ noclipBtn = makeBtn("👻 Noclip (Tembus): OFF", 102, Color3.fromRGB(145, 45, 21
     end
 end)
 
--- 4. Reset Character
+-- 4. Reset Karakter
 makeBtn("🔄 Reset Karakter", 136, Color3.fromRGB(205, 55, 60), function()
     local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
     if hum then hum.Health = 0 end
 end)
 
--- 5. Executor Bar Universal (Aman dengan pcall)
+-- 5. Executor Bar
 local codeBox = Instance.new("TextBox", panel)
 codeBox.Position = UDim2.new(0.05, 0, 0, 172)
 codeBox.Size = UDim2.new(0.62, 0, 0, 28)
