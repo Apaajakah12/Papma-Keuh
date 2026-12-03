@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v3.4 — PHYSICS-COMPLIANT GAME PROFILE & POV SUITE
+    PAPMA KEUH v3.5 — CS ANTI-ROLLBACK & SMART NOCLIP SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -37,14 +37,14 @@ local GAME_PROFILES = {
         Name = "Criminal Simulator",
         PlaceIds = { 83048653078891 },
         GameId = 10769851460,
-        IncludeBasic = false,
+        IncludeBasic = false, -- Khusus modul Criminal Simulator
         BuildCustomFeatures = function(ctx)
             local csSpeedEnabled = false
-            local csTargetSpeed = 28
-            local csStrictCap = true
+            local csTargetSpeed = 25
+            local csAntiSpike = true
 
             local csFlyEnabled = false
-            local csFlySpeed = 26
+            local csFlySpeed = 24
             local csFlyToggleObj = nil
             local csFlyConn = nil
             local csFlyAttachment = nil
@@ -52,8 +52,11 @@ local GAME_PROFILES = {
             local csAlignOri = nil
 
             local csNoclipEnabled = false
+            local csSmartWallBypass = true
             local csNoclipConn = nil
-            local csOriginalCollide = {}
+            local csOriginalCharCollide = {}
+            local csModifiedWorldParts = {}
+            local csLastBypassTick = 0
 
             local csInfJump = false
             local csSelectedTarget = nil
@@ -62,19 +65,20 @@ local GAME_PROFILES = {
             local csRayParams = RaycastParams.new()
             csRayParams.FilterType = Enum.RaycastFilterType.Exclude
 
+            -- Kembalikan semua part map yang sempat dinonaktifkan collision-nya
+            local function csRestoreWorldParts()
+                for part, wasCollidable in pairs(csModifiedWorldParts) do
+                    if part and part.Parent and part:IsA("BasePart") then
+                        part.CanCollide = wasCollidable
+                    end
+                end
+                table.clear(csModifiedWorldParts)
+            end
+
             local function csCleanupFlyInstances()
-                if csLinearVel then
-                    csLinearVel:Destroy()
-                    csLinearVel = nil
-                end
-                if csAlignOri then
-                    csAlignOri:Destroy()
-                    csAlignOri = nil
-                end
-                if csFlyAttachment then
-                    csFlyAttachment:Destroy()
-                    csFlyAttachment = nil
-                end
+                if csLinearVel then csLinearVel:Destroy(); csLinearVel = nil end
+                if csAlignOri then csAlignOri:Destroy(); csAlignOri = nil end
+                if csFlyAttachment then csFlyAttachment:Destroy(); csFlyAttachment = nil end
             end
 
             local function csStopFlying()
@@ -139,14 +143,13 @@ local GAME_PROFILES = {
                 hum.AutoRotate = false
                 hum.PlatformStand = false
 
-                -- Gunakan Physics Constraints murni (tanpa teleport CFrame) agar tidak di-rollback server
                 local att = Instance.new("Attachment")
-                att.Name = "PK_FlyAttachment"
+                att.Name = "PK_CS_FlyAtt"
                 att.Parent = root
                 csFlyAttachment = att
 
                 local lv = Instance.new("LinearVelocity")
-                lv.Name = "PK_LinearVelocity"
+                lv.Name = "PK_CS_LinearVel"
                 lv.Attachment0 = att
                 lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
                 lv.RelativeTo = Enum.ActuatorRelativeTo.World
@@ -156,7 +159,7 @@ local GAME_PROFILES = {
                 csLinearVel = lv
 
                 local ao = Instance.new("AlignOrientation")
-                ao.Name = "PK_AlignOrientation"
+                ao.Name = "PK_CS_AlignOri"
                 ao.Mode = Enum.OrientationAlignmentMode.OneAttachment
                 ao.Attachment0 = att
                 ao.RigidityEnabled = true
@@ -184,9 +187,15 @@ local GAME_PROFILES = {
                         moveDir -= Vector3.new(0, 1, 0)
                     end
 
-                    local safeFlySpd = csStrictCap and math.min(csFlySpeed, 30) or csFlySpeed
+                    -- Kunci kecepatan maksimal di 26.5 agar tidak memicu rolling-window rollback server
+                    local safeFlySpd = csAntiSpike and math.min(csFlySpeed, 26.5) or csFlySpeed
                     if csLinearVel then
-                        csLinearVel.VectorVelocity = (moveDir.Magnitude > 0) and (moveDir.Unit * safeFlySpd) or Vector3.zero
+                        if moveDir.Magnitude > 0 then
+                            csLinearVel.VectorVelocity = moveDir.Unit * safeFlySpd
+                        else
+                            -- Mikro-gravitasi sangat kecil agar status fisika tetap aktif tanpa turun drastis
+                            csLinearVel.VectorVelocity = Vector3.new(0, -0.05, 0)
+                        end
                     end
 
                     local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
@@ -206,22 +215,137 @@ local GAME_PROFILES = {
                 end
             end
 
+            -- Pencari Jalur Terbuka (Line-of-Sight) untuk melewati dinding tanpa menembus raycast server
+            local function trySmartLineOfSightSlip(char, root, moveUnitDir)
+                csRayParams.FilterDescendantsInstances = { char }
+                local origin = root.Position
+
+                -- Cek apakah ada halangan padat tepat di depan (jarak 3.2 studs)
+                local frontHit = workspace:Raycast(origin, moveUnitDir * 3.2, csRayParams)
+                if not frontHit or not frontHit.Instance then return false end
+
+                -- Hindari menembus lantai dasar
+                if frontHit.Normal.Y > 0.75 then return false end
+
+                -- STRATEGI A: Celah Samping Kiri / Kanan (Open Line-of-Sight Detour)
+                local rightVec = Vector3.new(-moveUnitDir.Z, 0, moveUnitDir.X)
+                for _, sideSign in ipairs({ 1, -1 }) do
+                    for dist = 3, 9, 2 do
+                        local sidePoint = origin + (rightVec * (dist * sideSign))
+                        -- Pastikan jalur ke samping bebas hambatan
+                        local sideCheck = workspace:Raycast(origin, sidePoint - origin, csRayParams)
+                        if not sideCheck then
+                            local forwardPoint = sidePoint + (moveUnitDir * 5.5)
+                            -- Pastikan jalur maju dari titik samping juga bebas hambatan
+                            local fwdCheck = workspace:Raycast(sidePoint, forwardPoint - sidePoint, csRayParams)
+                            -- Pastikan ada lantai pijakan di titik tujuan
+                            local floorCheck = workspace:Raycast(forwardPoint + Vector3.new(0, 2, 0), Vector3.new(0, -8, 0), csRayParams)
+                            if not fwdCheck and floorCheck then
+                                root.AssemblyLinearVelocity = Vector3.zero
+                                root.CFrame = CFrame.lookAt(forwardPoint, forwardPoint + moveUnitDir)
+                                return true
+                            end
+                        end
+                    end
+                end
+
+                -- STRATEGI B: Celah Atas / Melampaui Dinding Rendah (Vault Over tanpa menembus inti part)
+                for height = 5, 14, 3 do
+                    local topPoint = origin + Vector3.new(0, height, 0)
+                    local upCheck = workspace:Raycast(origin, Vector3.new(0, height, 0), csRayParams)
+                    if not upCheck then
+                        local overPoint = topPoint + (moveUnitDir * 5.0)
+                        local overCheck = workspace:Raycast(topPoint, overPoint - topPoint, csRayParams)
+                        local dropFloor = workspace:Raycast(overPoint, Vector3.new(0, -(height + 5), 0), csRayParams)
+                        if not overCheck and dropFloor then
+                            local landPos = Vector3.new(overPoint.X, dropFloor.Position.Y + 3.2, overPoint.Z)
+                            root.AssemblyLinearVelocity = Vector3.zero
+                            root.CFrame = CFrame.lookAt(landPos, landPos + moveUnitDir)
+                            return true
+                        end
+                    end
+                end
+
+                return false
+            end
+
             local function csDisableNoclip()
                 csNoclipEnabled = false
                 if csNoclipConn then
                     csNoclipConn:Disconnect()
                     csNoclipConn = nil
                 end
-                for part, wasCollidable in pairs(csOriginalCollide) do
+                for part, wasCollidable in pairs(csOriginalCharCollide) do
                     if part and part.Parent and part:IsA("BasePart") then
                         part.CanCollide = wasCollidable
                     end
                 end
-                table.clear(csOriginalCollide)
+                table.clear(csOriginalCharCollide)
+                csRestoreWorldParts()
                 if player.Character then
                     local root = player.Character:FindFirstChild("HumanoidRootPart")
                     if root then root.CanCollide = true end
                 end
+            end
+
+            local function csEnableNoclip()
+                csDisableNoclip()
+                csNoclipEnabled = true
+
+                csNoclipConn = RunService.Stepped:Connect(function()
+                    if not csNoclipEnabled then return end
+                    local char = player.Character
+                    if not char then return end
+
+                    -- 1. Matikan collision seluruh bagian tubuh karakter
+                    for _, part in ipairs(char:GetDescendants()) do
+                        if part:IsA("BasePart") and part.CanCollide then
+                            csOriginalCharCollide[part] = true
+                            part.CanCollide = false
+                        end
+                    end
+
+                    local root = char:FindFirstChild("HumanoidRootPart")
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    if not root or not hum or hum.Health <= 0 then return end
+
+                    -- 2. Nonaktifkan collision penghalang vertikal di depan karakter pada klien
+                    -- (Kecuali lantai di bawah kaki agar karakter tidak jatuh menembus map)
+                    local floorY = root.Position.Y - (hum.HipHeight + (root.Size.Y * 0.5)) + 0.35
+                    local scanCenter = root.Position + (root.CFrame.LookVector * 2.2)
+                    local nearbyParts = workspace:GetPartBoundsInBox(CFrame.new(scanCenter), Vector3.new(5.5, 5.5, 5.5))
+
+                    -- Kembalikan part yang sudah jauh dari karakter
+                    for part, wasCol in pairs(csModifiedWorldParts) do
+                        if not part or not part.Parent or (part.Position - root.Position).Magnitude > 14 then
+                            if part and part.Parent then
+                                part.CanCollide = wasCol
+                            end
+                            csModifiedWorldParts[part] = nil
+                        end
+                    end
+
+                    for _, part in ipairs(nearbyParts) do
+                        if part:IsA("BasePart") and not part:IsDescendantOf(char) then
+                            -- Lindungi lantai di bawah kaki karakter
+                            local partTopY = part.Position.Y + (part.Size.Y * 0.5)
+                            if partTopY > floorY and part.CanCollide then
+                                csModifiedWorldParts[part] = true
+                                part.CanCollide = false
+                            end
+                        end
+                    end
+
+                    -- 3. Jika Smart Line-of-Sight Bypass aktif, cari celah bebas raycast saat bergerak
+                    if csSmartWallBypass and hum.MoveDirection.Magnitude > 0.15 and (tick() - csLastBypassTick >= 0.35) then
+                        local flatDir = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+                        if flatDir.Magnitude > 0.01 then
+                            if trySmartLineOfSightSlip(char, root, flatDir.Unit) then
+                                csLastBypassTick = tick()
+                            end
+                        end
+                    end
+                end)
             end
 
             ctx.SetCustomFlyToggle(csToggleFly)
@@ -237,8 +361,8 @@ local GAME_PROFILES = {
                 if csFlyToggleObj then csFlyToggleObj.Set(false, true) end
             end))
 
-            -- Speed berbasis pergeseran mikro (Delta-Step) agar tidak bentrok dengan Velocity game
-            ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
+            -- Kontrol Kecepatan Berbasis Velocity Stabil (Bebas Spike & Konsisten)
+            ctx.TrackConnection(RunService.Heartbeat:Connect(function()
                 local char = player.Character
                 if not char then return end
                 local hum = char:FindFirstChildOfClass("Humanoid")
@@ -246,55 +370,61 @@ local GAME_PROFILES = {
                 if not hum or not root or hum.Health <= 0 then return end
 
                 if csFlyEnabled or hum.SeatPart ~= nil then return end
-                if not csSpeedEnabled and not csNoclipEnabled then return end
 
                 local moveDir = hum.MoveDirection
                 if moveDir.Magnitude <= 0.01 then return end
 
-                local desiredSpeed = csNoclipEnabled and 22 or (csStrictCap and math.min(csTargetSpeed, 30) or csTargetSpeed)
-                local baseWalkSpeed = math.max(hum.WalkSpeed, 16)
-                local extraSpeed = desiredSpeed - baseWalkSpeed
-
-                if extraSpeed > 0 then
-                    local unitDir = Vector3.new(moveDir.X, 0, moveDir.Z)
-                    if unitDir.Magnitude > 0.001 then
-                        unitDir = unitDir.Unit
-                        local stepDistance = extraSpeed * math.min(dt, 0.05)
-
-                        -- Jika tidak noclip, cek dinding di depan agar tidak menembus part padat
-                        if not csNoclipEnabled then
-                            csRayParams.FilterDescendantsInstances = { char }
-                            local wallHit = workspace:Raycast(root.Position, unitDir * (stepDistance + 1.2), csRayParams)
-                            if wallHit and wallHit.Instance and wallHit.Instance.CanCollide then
-                                return
-                            end
-                        end
-
-                        root.CFrame = root.CFrame + (unitDir * stepDistance)
-                    end
+                local state = hum:GetState()
+                if state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Swimming then
+                    return
                 end
+
+                local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
+                if flatMove.Magnitude <= 0.001 then return end
+                local unitDir = flatMove.Unit
+                local curVel = root.AssemblyLinearVelocity
+
+                -- Saat Noclip aktif, jaga kecepatan di 18 studs/s agar tidak memicu rollback jarak
+                if csNoclipEnabled then
+                    root.AssemblyLinearVelocity = Vector3.new(unitDir.X * 18, curVel.Y, unitDir.Z * 18)
+                    return
+                end
+
+                if not csSpeedEnabled then return end
+
+                -- Jaga properti WalkSpeed tetap pada nilai normal game agar tidak terdeteksi
+                if hum.WalkSpeed > 22 then
+                    hum.WalkSpeed = 16
+                end
+
+                local safeSpeed = csAntiSpike and math.min(csTargetSpeed, 26.5) or csTargetSpeed
+                root.AssemblyLinearVelocity = Vector3.new(
+                    unitDir.X * safeSpeed,
+                    curVel.Y,
+                    unitDir.Z * safeSpeed
+                )
             end))
 
             -- ======================================================
-            -- UI KHUSUS CRIMINAL SIMULATOR
+            -- UI KHUSUS CRIMINAL SIMULATOR (v3.5)
             -- ======================================================
-            ctx.AddSectionHeader(ctx.PlayerPage, "Smooth Motion • Criminal Simulator")
+            ctx.AddSectionHeader(ctx.PlayerPage, "Anti-Rollback Speed • Criminal Sim")
 
-            ctx.AddToggle(ctx.PlayerPage, "Server-Safe Cap (≤30)", "Kunci kecepatan di bawah batas rollback server", true, function(state)
-                csStrictCap = state
+            ctx.AddToggle(ctx.PlayerPage, "Anti-Spike Limiter (≤26.5)", "Jaga kecepatan rata-rata agar tidak ditarik server", true, function(state)
+                csAntiSpike = state
             end)
 
-            ctx.AddToggle(ctx.PlayerPage, "Stealth Speed", "Tambah kecepatan halus tanpa ubah WalkSpeed", false, function(state)
+            ctx.AddToggle(ctx.PlayerPage, "Stealth Speed", "Lari stabil tanpa spike kecepatan", false, function(state)
                 csSpeedEnabled = state
             end)
 
-            ctx.AddSlider(ctx.PlayerPage, "Kecepatan Lari (Aman ≤30)", 16, 50, 28, "WS", function(val)
+            ctx.AddSlider(ctx.PlayerPage, "Kecepatan Lari (Optimal 25)", 16, 45, 25, "WS", function(val)
                 csTargetSpeed = val
             end)
 
             ctx.AddSectionHeader(ctx.PlayerPage, "Physics Stealth Fly")
 
-            csFlyToggleObj = ctx.AddToggle(ctx.PlayerPage, "Stealth Fly [F]", "Terbang fisika murni tanpa flicker • WASD/Space/Ctrl", false, function(state)
+            csFlyToggleObj = ctx.AddToggle(ctx.PlayerPage, "Stealth Fly [F]", "Terbang fisika stabil • WASD/Space/Ctrl", false, function(state)
                 if state then
                     csStartFlying()
                     if not csFlyEnabled and csFlyToggleObj then
@@ -305,30 +435,22 @@ local GAME_PROFILES = {
                 end
             end)
 
-            ctx.AddSlider(ctx.PlayerPage, "Kecepatan Terbang (Aman ≤30)", 16, 50, 26, "SPD", function(val)
+            ctx.AddSlider(ctx.PlayerPage, "Kecepatan Terbang (Optimal 24)", 16, 45, 24, "SPD", function(val)
                 csFlySpeed = val
             end)
 
-            ctx.AddSectionHeader(ctx.PlayerPage, "Utilitas Karakter")
+            ctx.AddSectionHeader(ctx.PlayerPage, "Advanced Noclip & Wall Bypass")
 
-            ctx.AddToggle(ctx.PlayerPage, "Noclip (Collision Off)", "Nonaktifkan tabrakan tubuh tanpa teleport paksa", false, function(state)
+            ctx.AddToggle(ctx.PlayerPage, "Noclip + Door Stripper", "Matikan collision tubuh & pintu/halangan sekitar", false, function(state)
                 if state then
-                    csNoclipEnabled = true
-                    if not csNoclipConn then
-                        csNoclipConn = RunService.Stepped:Connect(function()
-                            if player.Character then
-                                for _, part in ipairs(player.Character:GetDescendants()) do
-                                    if part:IsA("BasePart") and part.CanCollide then
-                                        csOriginalCollide[part] = true
-                                        part.CanCollide = false
-                                    end
-                                end
-                            end
-                        end)
-                    end
+                    csEnableNoclip()
                 else
                     csDisableNoclip()
                 end
+            end)
+
+            ctx.AddToggle(ctx.PlayerPage, "Smart Line-of-Sight Slip", "Lewati dinding via celah samping/atas anti-raycast", true, function(state)
+                csSmartWallBypass = state
             end)
 
             ctx.AddToggle(ctx.PlayerPage, "Infinite Jump", "Lompat tanpa batas di udara", false, function(state)
@@ -969,7 +1091,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.4)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.5)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -1470,7 +1592,7 @@ local infoPage = createTab("Info", "ℹ️", 4)
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Physics-Safe Mode)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Anti-Rollback v3.5)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -1484,7 +1606,7 @@ else
 end
 
 -- ==========================================================
--- VARIABEL KONTROL BASIC MODE
+-- VARIABEL KONTROL BASIC MODE (TIDAK BERUBAH)
 -- ==========================================================
 local speedEnabled = false
 local customWalkSpeed = 50
@@ -2337,7 +2459,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v3.4 • Physics-Compliant Game Profile & POV Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v3.5 • CS Anti-Rollback & Smart Noclip Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
