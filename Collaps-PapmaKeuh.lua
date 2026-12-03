@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v2.0 — MODERN UNIVERSAL SUITE
+    PAPMA KEUH v2.1 — MODERN UNIVERSAL SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -41,6 +41,22 @@ screenGui.IgnoreGuiInset = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
+-- Penyimpanan seluruh koneksi event agar bersih saat Unload
+local activeConnections = {}
+local function trackConnection(conn)
+    table.insert(activeConnections, conn)
+    return conn
+end
+
+local function cleanupAllConnections()
+    for _, conn in ipairs(activeConnections) do
+        if conn and conn.Connected then
+            conn:Disconnect()
+        end
+    end
+    table.clear(activeConnections)
+end
+
 -- Palet Warna Modern
 local THEME = {
     BgMain      = Color3.fromRGB(13, 15, 21),
@@ -80,7 +96,7 @@ local function enableSmoothDrag(frame, dragHandle)
         end
     end)
 
-    UserInputService.InputChanged:Connect(function(input)
+    trackConnection(UserInputService.InputChanged:Connect(function(input)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
             frame.Position = UDim2.new(
@@ -90,7 +106,7 @@ local function enableSmoothDrag(frame, dragHandle)
                 startPos.Y.Offset + delta.Y
             )
         end
-    end)
+    end))
 end
 
 -- ==========================================================
@@ -182,6 +198,7 @@ local function awaitPasswordValidation()
     local closedManually = false
     closeBtn.MouseButton1Click:Connect(function()
         closedManually = true
+        cleanupAllConnections()
         screenGui:Destroy()
     end)
 
@@ -210,6 +227,7 @@ local function awaitPasswordValidation()
                 verifyBtn.BackgroundColor3 = THEME.SwitchOff
                 task.wait(1.1)
                 closedManually = true
+                cleanupAllConnections()
                 screenGui:Destroy()
             else
                 infoLbl.Text = string.format("Password salah! Sisa percobaan: %d", MAX_ATTEMPTS - attempts)
@@ -250,7 +268,7 @@ local titleLbl = Instance.new("TextLabel", loaderFrame)
 titleLbl.Position = UDim2.new(0, 20, 0, 16)
 titleLbl.Size = UDim2.new(1, -40, 0, 24)
 titleLbl.BackgroundTransparency = 1
-titleLbl.Text = "PAPMA KEUH • v2.0"
+titleLbl.Text = "PAPMA KEUH • v2.1"
 titleLbl.TextColor3 = THEME.TextPrimary
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.Font = Enum.Font.GothamBlack
@@ -291,7 +309,7 @@ statusLbl.TextSize = 11
 
 local steps = {
     { pct = 0.40, text = "Memuat komponen UI & navigasi...", waitTime = 0.25 },
-    { pct = 0.80, text = "Menghubungkan modul Player & Utilitas...", waitTime = 0.28 },
+    { pct = 0.80, text = "Menghubungkan modul Player & Pintasan...", waitTime = 0.28 },
     { pct = 1.00, text = "Selamat datang, Collaps!", waitTime = 0.25 },
 }
 
@@ -317,9 +335,8 @@ task.wait(0.24)
 loaderFrame:Destroy()
 
 -- ==========================================================
--- TAHAP 3: MODERN SIDEBAR HUB (PAPMA KEUH v2.0)
+-- TAHAP 3: MODERN SIDEBAR HUB (PAPMA KEUH v2.1)
 -- ==========================================================
--- Tombol Floating Pill (Muncul saat GUI di-minimize / disembunyikan)
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 18, 0, 62)
 floatingBtn.Size = UDim2.new(0, 138, 0, 34)
@@ -335,7 +352,6 @@ floatStroke.Color = THEME.Accent
 floatStroke.Thickness = 1.2
 enableSmoothDrag(floatingBtn)
 
--- Jendela Utama
 local mainFrame = Instance.new("Frame", screenGui)
 mainFrame.Size = UDim2.new(0, 520, 0, 345)
 mainFrame.Position = UDim2.new(0.5, -260, 0.5, -172)
@@ -348,7 +364,6 @@ local mainStroke = Instance.new("UIStroke", mainFrame)
 mainStroke.Color = THEME.Border
 mainStroke.Thickness = 1.2
 
--- Header Atas
 local headerBar = Instance.new("Frame", mainFrame)
 headerBar.Size = UDim2.new(1, 0, 0, 44)
 headerBar.BackgroundColor3 = THEME.BgSidebar
@@ -395,6 +410,7 @@ minBtn.TextSize = 12
 Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
 
 local function toggleMainVisibility(show)
+    if not mainFrame or not mainFrame.Parent then return end
     if show == nil then show = not mainFrame.Visible end
     mainFrame.Visible = show
     floatingBtn.Visible = not show
@@ -406,12 +422,6 @@ end)
 
 floatingBtn.MouseButton1Click:Connect(function()
     toggleMainVisibility(true)
-end)
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
-        toggleMainVisibility()
-    end
 end)
 
 -- Sidebar Kiri
@@ -429,7 +439,7 @@ sideDivider.BorderSizePixel = 0
 
 local tabListContainer = Instance.new("Frame", sidebar)
 tabListContainer.Position = UDim2.new(0, 10, 0, 12)
-tabListContainer.Size = UDim2.new(1, -20, 1, -55)
+tabListContainer.Size = UDim2.new(1, -20, 1, -66)
 tabListContainer.BackgroundTransparency = 1
 
 local tabLayout = Instance.new("UIListLayout", tabListContainer)
@@ -437,13 +447,13 @@ tabLayout.Padding = UDim.new(0, 6)
 tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
 local sideFooter = Instance.new("TextLabel", sidebar)
-sideFooter.Position = UDim2.new(0, 10, 1, -32)
-sideFooter.Size = UDim2.new(1, -20, 0, 24)
+sideFooter.Position = UDim2.new(0, 10, 1, -44)
+sideFooter.Size = UDim2.new(1, -20, 0, 36)
 sideFooter.BackgroundTransparency = 1
-sideFooter.Text = "[RightShift] Toggle"
+sideFooter.Text = "[RightShift] Hide/Show\n[F] Toggle Fly Mode"
 sideFooter.TextColor3 = THEME.TextMuted
 sideFooter.Font = Enum.Font.Gotham
-sideFooter.TextSize = 10
+sideFooter.TextSize = 9.5
 
 -- Area Konten Kanan
 local contentHolder = Instance.new("Frame", mainFrame)
@@ -452,7 +462,7 @@ contentHolder.Size = UDim2.new(1, -140, 1, -44)
 contentHolder.BackgroundTransparency = 1
 
 -- ==========================================================
--- UI COMPONENT BUILDERS (TABS, TOGGLES, SLIDERS, CARDS)
+-- UI COMPONENT BUILDERS
 -- ==========================================================
 local tabs = {}
 local activeTabName = nil
@@ -548,7 +558,7 @@ end
 
 local function addInfoBanner(parent, text, borderColor)
     local card = Instance.new("Frame", parent)
-    card.Size = UDim2.new(1, 0, 0, 42)
+    card.Size = UDim2.new(1, 0, 0, 44)
     card.BackgroundColor3 = THEME.BgCard
     card.BorderSizePixel = 0
     Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
@@ -601,7 +611,6 @@ local function addToggle(parent, title, subtitle, defaultState, callback)
     subLbl.Font = Enum.Font.Gotham
     subLbl.TextSize = 10
 
-    -- Pill Switch Modern
     local switchBg = Instance.new("TextButton", card)
     switchBg.Position = UDim2.new(1, -56, 0.5, -11)
     switchBg.Size = UDim2.new(0, 44, 0, 22)
@@ -705,17 +714,17 @@ local function addSlider(parent, title, minVal, maxVal, defaultVal, unit, callba
         end
     end)
 
-    UserInputService.InputChanged:Connect(function(input)
+    trackConnection(UserInputService.InputChanged:Connect(function(input)
         if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             updateFromInput(input.Position.X)
         end
-    end)
+    end))
 
-    UserInputService.InputEnded:Connect(function(input)
+    trackConnection(UserInputService.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             sliding = false
         end
-    end)
+    end))
 
     return {
         Get = function() return currentVal end
@@ -776,48 +785,70 @@ local settingsPage = createTab("Settings", "⚙️", 3)
 local infoPage = createTab("Info", "ℹ️", 4)
 
 -- ----------------------------------------------------------
--- 1. KATEGORI: PLAYER (FUNGSIONAL PENUH)
+-- 1. KATEGORI: PLAYER (FUNGSIONAL PENUH + UNIVERSAL SPEED & FLY)
 -- ----------------------------------------------------------
-addSectionHeader(playerPage, "Pergerakan & Kecepatan")
+addSectionHeader(playerPage, "Pergerakan & Kecepatan Universal")
 
 local speedEnabled = false
 local customWalkSpeed = 50
+local flyEnabled = false
 
-local function applyWalkSpeed()
+-- Dual-Layer Speed Enforcement:
+-- Lapis 1: Mengunci WalkSpeed agar tidak di-reset skrip zona/jalan tertentu
+-- Lapis 2: Menyelaraskan AssemblyLinearVelocity horizontal agar kebal gesekan permukaan
+trackConnection(RunService.Heartbeat:Connect(function()
+    if not speedEnabled then return end
+    local char = player.Character
+    if not char then return end
+
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not hum or not root or hum.Health <= 0 then return end
+
+    if hum.WalkSpeed ~= customWalkSpeed then
+        hum.WalkSpeed = customWalkSpeed
+    end
+
+    if not flyEnabled and hum.SeatPart == nil then
+        local state = hum:GetState()
+        if state ~= Enum.HumanoidStateType.Climbing and state ~= Enum.HumanoidStateType.Swimming then
+            local moveDir = hum.MoveDirection
+            if moveDir.Magnitude > 0.01 then
+                local unitDir = moveDir.Unit
+                local currentVel = root.AssemblyLinearVelocity
+                root.AssemblyLinearVelocity = Vector3.new(
+                    unitDir.X * customWalkSpeed,
+                    currentVel.Y,
+                    unitDir.Z * customWalkSpeed
+                )
+            end
+        end
+    end
+end))
+
+addToggle(playerPage, "Speed Boost (Semua Jalanan)", "Kebal reset skrip map & gesekan permukaan jalan", false, function(state)
+    speedEnabled = state
     local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
     if hum then
         hum.WalkSpeed = speedEnabled and customWalkSpeed or 16
     end
-end
-
-addToggle(playerPage, "Speed Boost (Kecepatan Lari)", "Aktifkan lari cepat di semua map", false, function(state)
-    speedEnabled = state
-    applyWalkSpeed()
 end)
 
 addSlider(playerPage, "Atur Kecepatan Lari", 16, 150, 50, "WS", function(val)
     customWalkSpeed = val
     if speedEnabled then
-        applyWalkSpeed()
-    end
-end)
-
-player.CharacterAdded:Connect(function(char)
-    local hum = char:WaitForChild("Humanoid", 5)
-    if hum and speedEnabled then
-        task.wait(0.1)
-        hum.WalkSpeed = customWalkSpeed
+        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+        if hum then hum.WalkSpeed = customWalkSpeed end
     end
 end)
 
 addSectionHeader(playerPage, "Terbang & Fisika Karakter")
 
--- Sistem Fly Bebas (WASD + Space + Ctrl/Shift)
-local flyEnabled = false
 local flySpeed = 60
 local flyConn = nil
 local bodyGyro = nil
 local bodyVel = nil
+local flyToggleObj = nil
 
 local function stopFlying()
     flyEnabled = false
@@ -844,7 +875,7 @@ local function startFlying()
     local char = player.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not root or not hum then return end
+    if not root or not hum or hum.Health <= 0 then return end
 
     flyEnabled = true
     hum.PlatformStand = true
@@ -863,6 +894,7 @@ local function startFlying()
     flyConn = RunService.RenderStepped:Connect(function()
         if not flyEnabled or not root or not root.Parent or not hum or hum.Health <= 0 then
             stopFlying()
+            if flyToggleObj then flyToggleObj.Set(false, true) end
             return
         end
 
@@ -898,21 +930,33 @@ local function startFlying()
     end)
 end
 
-local flyToggleObj
-flyToggleObj = addToggle(playerPage, "Fly Mode (Terbang)", "Gunakan WASD + Space (Naik) / Ctrl (Turun)", false, function(state)
+local function toggleFlyMode()
+    if flyEnabled then
+        stopFlying()
+        if flyToggleObj then flyToggleObj.Set(false, true) end
+    else
+        startFlying()
+        if flyToggleObj then flyToggleObj.Set(flyEnabled, true) end
+    end
+end
+
+flyToggleObj = addToggle(playerPage, "Fly Mode (Pintasan: [F])", "Tekan [F] untuk ON/OFF • WASD + Space / Ctrl", false, function(state)
     if state then
         startFlying()
+        if not flyEnabled and flyToggleObj then
+            flyToggleObj.Set(false, true)
+        end
     else
         stopFlying()
     end
 end)
 
-player.CharacterAdded:Connect(function()
+trackConnection(player.CharacterAdded:Connect(function()
     stopFlying()
     if flyToggleObj then
         flyToggleObj.Set(false, true)
     end
-end)
+end))
 
 addSlider(playerPage, "Kecepatan Terbang", 20, 180, 60, "SPD", function(val)
     flySpeed = val
@@ -923,14 +967,14 @@ addToggle(playerPage, "Infinite Jump", "Lompat berkali-kali di udara tanpa batas
     infJumpEnabled = state
 end)
 
-UserInputService.JumpRequest:Connect(function()
+trackConnection(UserInputService.JumpRequest:Connect(function()
     if infJumpEnabled and player.Character then
         local hum = player.Character:FindFirstChildOfClass("Humanoid")
         if hum then
             hum:ChangeState(Enum.HumanoidStateType.Jumping)
         end
     end
-end)
+end))
 
 local noclipConn = nil
 addToggle(playerPage, "Noclip (Tembus Objek)", "Menembus tembok dan rintangan map", false, function(state)
@@ -965,6 +1009,18 @@ addActionButton(playerPage, "Reset Karakter", "Respawn instan jika karakter ters
     if hum then hum.Health = 0 end
 end)
 
+-- Pintasan Keyboard Global ([RightShift] & [F])
+trackConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if UserInputService:GetFocusedTextBox() ~= nil then return end
+
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        toggleMainVisibility()
+    elseif input.KeyCode == Enum.KeyCode.F then
+        toggleFlyMode()
+    end
+end))
+
 -- ----------------------------------------------------------
 -- 2. KATEGORI: AIM (FORMALITAS / PLACEHOLDER TAMPILAN SAJA)
 -- ----------------------------------------------------------
@@ -986,14 +1042,14 @@ addToggle(settingsPage, "Anti-AFK Protection", "Mencegah kick otomatis saat diam
     antiAfkEnabled = state
 end)
 
-player.Idled:Connect(function()
+trackConnection(player.Idled:Connect(function()
     if antiAfkEnabled then
         pcall(function()
             VirtualUser:CaptureController()
             VirtualUser:ClickButton2(Vector2.new())
         end)
     end
-end)
+end))
 
 addSectionHeader(settingsPage, "Custom Loadstring Executor")
 
@@ -1056,11 +1112,13 @@ runBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-addActionButton(settingsPage, "Tutup Permanen (Unload GUI)", "Matikan semua fitur dan hapus panel dari layar", "UNLOAD", THEME.Danger, function()
+addActionButton(settingsPage, "Tutup Permanen (Unload GUI)", "Matikan semua fitur, pintasan, dan hapus panel", "UNLOAD", THEME.Danger, function()
     speedEnabled = false
-    applyWalkSpeed()
+    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    if hum then hum.WalkSpeed = 16 end
     stopFlying()
     if noclipConn then noclipConn:Disconnect() end
+    cleanupAllConnections()
     screenGui:Destroy()
 end)
 
@@ -1068,11 +1126,13 @@ end)
 -- 4. KATEGORI: INFO (INFORMASI DEVELOPER & AKUN)
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang Sistem")
-addInfoBanner(infoPage, "⚡ Papma Keuh v2.0 — Modern Universal Suite\nCreated & Owned by: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v2.1 — Modern Universal Suite\nCreated & Owned by: Collaps", THEME.Accent)
+
+addSectionHeader(infoPage, "Pintasan Keyboard Aktif")
+addInfoBanner(infoPage, "• [F] : Hidupkan / Matikan Fly Mode secara instan\n• [RightShift] : Sembunyikan / Tampilkan Menu Utama", THEME.Border)
 
 addSectionHeader(infoPage, "Detail Sesi & Pengguna")
-addInfoBanner(infoPage, string.format("Pengguna Aktif: %s (@%s)\nUser ID: %d", player.DisplayName, player.Name, player.UserId), THEME.Border)
-addInfoBanner(infoPage, string.format("Place ID: %d\nPintasan Keyboard: Tekan [RightShift] untuk Hide / Show", game.PlaceId), THEME.Border)
+addInfoBanner(infoPage, string.format("Pengguna Aktif: %s (@%s)\nUser ID: %d • Place ID: %d", player.DisplayName, player.Name, player.UserId, game.PlaceId), THEME.Border)
 
 -- Buka tab Player secara default saat pertama kali dimuat
 selectPlayerTab()
