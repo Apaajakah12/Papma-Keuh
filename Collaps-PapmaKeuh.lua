@@ -30,27 +30,27 @@ local function getValidPassword()
 end
 
 -- ==========================================================
--- DATABASE PROFIL GAME (TAMBAHKAN GAME KAMU DI SINI)
+-- DATABASE PROFIL GAME TERDAFTAR
 -- ==========================================================
--- Jika PlaceId / GameId tidak ada di daftar ini, skrip otomatis
--- menampilkan status "Not Support" dan memuat tampilan Basic Mode.
+-- Jika PlaceId / GameId tidak cocok dengan daftar di bawah,
+-- skrip otomatis menampilkan "Not Support" & memuat Basic Mode.
 local GAME_PROFILES = {
-    --[[ CONTOH FORMAT PENDAFTARAN GAME:
     {
-        Name = "Nama Game Pertama",
-        PlaceIds = { 123456789, 987654321 }, -- Daftar PlaceId game
-        GameId = 1122334455,                 -- Opsional: Universe ID (untuk game multi-place)
-        IncludeBasic = true,                 -- true = tampilkan fitur basic + khusus, false = khusus saja
-        DefaultGroundPulse = false,          -- Pengaturan awal Ground-Pulse untuk game ini
+        Name = "Criminal Simulator",
+        PlaceIds = { 83048653078891 },
+        GameId = 10769851460,
+        IncludeBasic = true,
+        DefaultGroundPulse = false,
         BuildCustomFeatures = function(ctx)
             ctx.AddSectionHeader(ctx.PlayerPage, "Modul Khusus • " .. ctx.Profile.Name)
-            ctx.AddInfoBanner(ctx.PlayerPage, "Konfigurasi bypass disesuaikan untuk pengaman game ini.", ctx.Theme.Success)
-
-            -- Tambahkan tombol/toggle/slider khusus game ini di bawah sini:
-            -- ctx.AddToggle(ctx.PlayerPage, "Fitur Khusus", "Deskripsi", false, function(state) end)
+            ctx.AddInfoBanner(
+                ctx.PlayerPage,
+                "Profil Criminal Simulator aktif. Siap ditambahkan fitur khusus sesuai pengaman game.",
+                ctx.Theme.Success,
+                ctx.Theme.Success
+            )
         end,
     },
-    ]]
 }
 
 local function detectGameProfile()
@@ -551,7 +551,7 @@ headerDivider.BorderSizePixel = 0
 
 local brandTitle = Instance.new("TextLabel", headerBar)
 brandTitle.Position = UDim2.new(0, 12, 0, 0)
-brandTitle.Size = UDim2.new(0, 104, 1, 0)
+brandTitle.Size = UDim2.new(0, 102, 1, 0)
 brandTitle.BackgroundTransparency = 1
 brandTitle.Text = "⚡ PAPMA KEUH"
 brandTitle.TextColor3 = THEME.TextPrimary
@@ -560,8 +560,8 @@ brandTitle.Font = Enum.Font.GothamBlack
 brandTitle.TextSize = 11.5
 
 local modeBadge = Instance.new("TextLabel", headerBar)
-modeBadge.Position = UDim2.new(0, 114, 0.5, -8)
-modeBadge.Size = UDim2.new(0, 110, 0, 16)
+modeBadge.Position = UDim2.new(0, 116, 0.5, -8)
+modeBadge.Size = UDim2.new(0, 124, 0, 16)
 modeBadge.BackgroundColor3 = THEME.BgCard
 modeBadge.Text = activeGameProfile and string.upper(activeGameProfile.Name) or "BASIC MODE"
 modeBadge.TextColor3 = activeGameProfile and THEME.Success or THEME.Warning
