@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v2.4 — STEALTH MINIMALIST UNIVERSAL SUITE
+    PAPMA KEUH v2.5 — ANTI-CHEAT BYPASS & MINIMALIST SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -23,7 +23,6 @@ pcall(function()
         oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             local method = getnamecallmethod()
             if self == player and (method == "Kick" or method == "kick") then
-                warn("[Papma Keuh] Client-Kick dari anti-cheat lokal berhasil diblokir.")
                 return nil
             end
             return oldNamecall(self, ...)
@@ -339,7 +338,7 @@ barFill.BorderSizePixel = 0
 Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 local steps = {
-    { pct = 0.45, text = "Mengaktifkan Stealth Fly...", waitTime = 0.22 },
+    { pct = 0.45, text = "Memuat State & Pulse Bypass...", waitTime = 0.22 },
     { pct = 0.85, text = "Menyiapkan UI minimalis...", waitTime = 0.24 },
     { pct = 1.00, text = "Siap digunakan!", waitTime = 0.20 },
 }
@@ -369,7 +368,7 @@ task.wait(0.19)
 loaderFrame:Destroy()
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.4)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.5)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -853,7 +852,7 @@ local settingsPage = createTab("Settings", "⚙️", 3)
 local infoPage = createTab("Info", "ℹ️", 4)
 
 -- ----------------------------------------------------------
--- 1. KATEGORI: PLAYER (UNIVERSAL SPEED & STEALTH FLY)
+-- 1. KATEGORI: PLAYER (UNIVERSAL SPEED + SERVER BYPASS FLY)
 -- ----------------------------------------------------------
 addSectionHeader(playerPage, "Kecepatan & Gerak")
 
@@ -907,21 +906,31 @@ addSlider(playerPage, "Kecepatan Lari", 16, 150, 50, "WS", function(val)
     end
 end)
 
-addSectionHeader(playerPage, "Stealth Fly & Fisika")
+addSectionHeader(playerPage, "Stealth Fly & Server Bypass")
 
--- STEALTH FLY: Tanpa BodyVelocity, tanpa BodyGyro, dan tanpa PlatformStand
-local flySpeed = 60
+local flySpeed = 48
 local flyConn = nil
 local flyToggleObj = nil
+local groundPulseEnabled = false
+local isPulsingGround = false
+local lastPulseTime = 0
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
 local function stopFlying()
     flyEnabled = false
+    isPulsingGround = false
     if flyConn then
         flyConn:Disconnect()
         flyConn = nil
     end
     local char = player.Character
     if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end
         local root = char:FindFirstChild("HumanoidRootPart")
         if root then
             root.AssemblyLinearVelocity = Vector3.zero
@@ -937,6 +946,7 @@ local function startFlying()
     if not root or not hum or hum.Health <= 0 then return end
 
     flyEnabled = true
+    lastPulseTime = tick()
 
     flyConn = RunService.RenderStepped:Connect(function(dt)
         if not flyEnabled or not root or not root.Parent or not hum or hum.Health <= 0 then
@@ -944,6 +954,39 @@ local function startFlying()
             if flyToggleObj then flyToggleObj.Set(false, true) end
             return
         end
+
+        -- Spoof Humanoid State agar server menganggap pemain sedang Swimming
+        if hum:GetState() ~= Enum.HumanoidStateType.Swimming then
+            hum:ChangeState(Enum.HumanoidStateType.Swimming)
+        end
+
+        -- Ground-Pulse Reset: Sentuh tanah sesaat tiap 1.3 detik untuk mereset timer air-time server
+        if groundPulseEnabled and not isPulsingGround and (tick() - lastPulseTime >= 1.3) then
+            isPulsingGround = true
+            lastPulseTime = tick()
+            task.spawn(function()
+                if not flyEnabled or not root or not root.Parent then
+                    isPulsingGround = false
+                    return
+                end
+                rayParams.FilterDescendantsInstances = { char }
+                local rayResult = workspace:Raycast(root.Position, Vector3.new(0, -1000, 0), rayParams)
+                if rayResult then
+                    local savedCFrame = root.CFrame
+                    local groundPos = rayResult.Position + Vector3.new(0, 3.1, 0)
+                    root.CFrame = CFrame.new(groundPos) * (savedCFrame - savedCFrame.Position)
+                    root.AssemblyLinearVelocity = Vector3.new(0, -2, 0)
+                    task.wait(0.08)
+                    if flyEnabled and root and root.Parent then
+                        root.CFrame = savedCFrame
+                        root.AssemblyLinearVelocity = Vector3.zero
+                    end
+                end
+                isPulsingGround = false
+            end)
+        end
+
+        if isPulsingGround then return end
 
         local cam = workspace.CurrentCamera
         if not cam then return end
@@ -981,7 +1024,7 @@ local function startFlying()
         end
 
         root.CFrame = CFrame.lookAt(nextPos, nextPos + flatLook)
-        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyLinearVelocity = Vector3.new(0, math.sin(tick() * 8) * 0.5, 0)
         root.AssemblyAngularVelocity = Vector3.zero
     end)
 end
@@ -996,7 +1039,7 @@ local function toggleFlyMode()
     end
 end
 
-flyToggleObj = addToggle(playerPage, "Stealth Fly [F]", "Tanpa BodyMover & PlatformStand • WASD/Space/Ctrl", false, function(state)
+flyToggleObj = addToggle(playerPage, "Stealth Fly [F]", "Swim-State Spoof • WASD / Space / Ctrl", false, function(state)
     if state then
         startFlying()
         if not flyEnabled and flyToggleObj then
@@ -1007,6 +1050,10 @@ flyToggleObj = addToggle(playerPage, "Stealth Fly [F]", "Tanpa BodyMover & Platf
     end
 end)
 
+addToggle(playerPage, "Ground-Pulse Reset", "Sentuh tanah otomatis tiap 1.3s agar tidak di-kick server", false, function(state)
+    groundPulseEnabled = state
+end)
+
 trackConnection(player.CharacterAdded:Connect(function()
     stopFlying()
     if flyToggleObj then
@@ -1014,9 +1061,11 @@ trackConnection(player.CharacterAdded:Connect(function()
     end
 end))
 
-addSlider(playerPage, "Kecepatan Terbang", 20, 180, 60, "SPD", function(val)
+addSlider(playerPage, "Kecepatan Terbang", 16, 150, 48, "SPD", function(val)
     flySpeed = val
 end)
+
+addSectionHeader(playerPage, "Utilitas Karakter")
 
 local infJumpEnabled = false
 addToggle(playerPage, "Infinite Jump", "Lompat tanpa batas di udara", false, function(state)
@@ -1184,6 +1233,10 @@ local function shutdownAndCleanup()
     speedEnabled = false
     infJumpEnabled = false
     antiAfkEnabled = false
+    groundPulseEnabled = false
+
+    stopFlying()
+    disableNoclipAndRestore()
 
     local char = player.Character
     if char then
@@ -1198,8 +1251,6 @@ local function shutdownAndCleanup()
         end
     end
 
-    stopFlying()
-    disableNoclipAndRestore()
     cleanupAllConnections()
 
     if screenGui and screenGui.Parent then
@@ -1307,7 +1358,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v2.4 • Stealth Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v2.5 • Bypass & Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Pintasan")
 addInfoBanner(infoPage, "[F] Stealth Fly • [RShift] Hide/Show • [X] Matikan Skrip", THEME.Border)
