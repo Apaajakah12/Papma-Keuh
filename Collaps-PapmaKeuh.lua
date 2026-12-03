@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v2.1 — MODERN UNIVERSAL SUITE
+    PAPMA KEUH v2.2 — MODERN UNIVERSAL SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -41,7 +41,7 @@ screenGui.IgnoreGuiInset = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
--- Penyimpanan seluruh koneksi event agar bersih saat Unload
+-- Penyimpanan seluruh koneksi event agar bersih total saat skrip ditutup
 local activeConnections = {}
 local function trackConnection(conn)
     table.insert(activeConnections, conn)
@@ -71,6 +71,7 @@ local THEME = {
     SwitchOff   = Color3.fromRGB(48, 55, 72),
     Success     = Color3.fromRGB(45, 210, 125),
     Danger      = Color3.fromRGB(225, 65, 75),
+    DangerBg    = Color3.fromRGB(46, 22, 28),
 }
 
 local function enableSmoothDrag(frame, dragHandle)
@@ -268,7 +269,7 @@ local titleLbl = Instance.new("TextLabel", loaderFrame)
 titleLbl.Position = UDim2.new(0, 20, 0, 16)
 titleLbl.Size = UDim2.new(1, -40, 0, 24)
 titleLbl.BackgroundTransparency = 1
-titleLbl.Text = "PAPMA KEUH • v2.1"
+titleLbl.Text = "PAPMA KEUH • v2.2"
 titleLbl.TextColor3 = THEME.TextPrimary
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.Font = Enum.Font.GothamBlack
@@ -335,7 +336,7 @@ task.wait(0.24)
 loaderFrame:Destroy()
 
 -- ==========================================================
--- TAHAP 3: MODERN SIDEBAR HUB (PAPMA KEUH v2.1)
+-- TAHAP 3: MODERN SIDEBAR HUB (PAPMA KEUH v2.2)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 18, 0, 62)
@@ -399,8 +400,9 @@ local badgeStroke = Instance.new("UIStroke", versionBadge)
 badgeStroke.Color = THEME.AccentDark
 badgeStroke.Thickness = 1
 
+-- Tombol Minimize (—) di sebelah kiri tombol Close (✕)
 local minBtn = Instance.new("TextButton", headerBar)
-minBtn.Position = UDim2.new(1, -38, 0.5, -13)
+minBtn.Position = UDim2.new(1, -70, 0.5, -13)
 minBtn.Size = UDim2.new(0, 26, 0, 26)
 minBtn.BackgroundColor3 = THEME.BgCard
 minBtn.Text = "—"
@@ -408,6 +410,20 @@ minBtn.TextColor3 = THEME.TextMuted
 minBtn.Font = Enum.Font.GothamBold
 minBtn.TextSize = 12
 Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
+
+-- Tombol Close (✕) di pojok kanan atas
+local closeMainBtn = Instance.new("TextButton", headerBar)
+closeMainBtn.Position = UDim2.new(1, -38, 0.5, -13)
+closeMainBtn.Size = UDim2.new(0, 26, 0, 26)
+closeMainBtn.BackgroundColor3 = THEME.DangerBg
+closeMainBtn.Text = "✕"
+closeMainBtn.TextColor3 = THEME.Danger
+closeMainBtn.Font = Enum.Font.GothamBlack
+closeMainBtn.TextSize = 12
+Instance.new("UICorner", closeMainBtn).CornerRadius = UDim.new(0, 6)
+local closeStroke = Instance.new("UIStroke", closeMainBtn)
+closeStroke.Color = THEME.Danger
+closeStroke.Thickness = 1
 
 local function toggleMainVisibility(show)
     if not mainFrame or not mainFrame.Parent then return end
@@ -793,9 +809,6 @@ local speedEnabled = false
 local customWalkSpeed = 50
 local flyEnabled = false
 
--- Dual-Layer Speed Enforcement:
--- Lapis 1: Mengunci WalkSpeed agar tidak di-reset skrip zona/jalan tertentu
--- Lapis 2: Menyelaraskan AssemblyLinearVelocity horizontal agar kebal gesekan permukaan
 trackConnection(RunService.Heartbeat:Connect(function()
     if not speedEnabled then return end
     local char = player.Character
@@ -864,9 +877,16 @@ local function stopFlying()
         bodyVel:Destroy()
         bodyVel = nil
     end
-    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-    if hum then
-        hum.PlatformStand = false
+    local char = player.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.PlatformStand = false
+        end
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.AssemblyLinearVelocity = Vector3.zero
+        end
     end
 end
 
@@ -977,6 +997,25 @@ trackConnection(UserInputService.JumpRequest:Connect(function()
 end))
 
 local noclipConn = nil
+local originalCollide = {}
+
+local function disableNoclipAndRestore()
+    if noclipConn then
+        noclipConn:Disconnect()
+        noclipConn = nil
+    end
+    for part, wasCollidable in pairs(originalCollide) do
+        if part and part.Parent and part:IsA("BasePart") then
+            part.CanCollide = wasCollidable
+        end
+    end
+    table.clear(originalCollide)
+    if player.Character then
+        local root = player.Character:FindFirstChild("HumanoidRootPart")
+        if root then root.CanCollide = true end
+    end
+end
+
 addToggle(playerPage, "Noclip (Tembus Objek)", "Menembus tembok dan rintangan map", false, function(state)
     if state then
         if not noclipConn then
@@ -984,6 +1023,7 @@ addToggle(playerPage, "Noclip (Tembus Objek)", "Menembus tembok dan rintangan ma
                 if player.Character then
                     for _, part in ipairs(player.Character:GetDescendants()) do
                         if part:IsA("BasePart") and part.CanCollide then
+                            originalCollide[part] = true
                             part.CanCollide = false
                         end
                     end
@@ -991,14 +1031,7 @@ addToggle(playerPage, "Noclip (Tembus Objek)", "Menembus tembok dan rintangan ma
             end)
         end
     else
-        if noclipConn then
-            noclipConn:Disconnect()
-            noclipConn = nil
-        end
-        if player.Character then
-            local root = player.Character:FindFirstChild("HumanoidRootPart")
-            if root then root.CanCollide = true end
-        end
+        disableNoclipAndRestore()
     end
 end)
 
@@ -1033,7 +1066,7 @@ addToggle(aimPage, "Team Check (Formalitas)", "Placeholder UI — Filter rekan s
 addSlider(aimPage, "Aim Smoothness (Formalitas)", 1, 10, 5, "LVL", nil)
 
 -- ----------------------------------------------------------
--- 3. KATEGORI: SETTINGS (PENGATURAN & EXECUTOR)
+-- 3. KATEGORI: SETTINGS (PENGATURAN, EXECUTOR & SHUTDOWN)
 -- ----------------------------------------------------------
 addSectionHeader(settingsPage, "Utilitas Sistem")
 
@@ -1112,24 +1145,137 @@ runBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-addActionButton(settingsPage, "Tutup Permanen (Unload GUI)", "Matikan semua fitur, pintasan, dan hapus panel", "UNLOAD", THEME.Danger, function()
+-- Fungsi Pembersihan Menyeluruh Saat Skrip Ditutup
+local function shutdownAndCleanup()
+    -- 1. Matikan semua status fitur
     speedEnabled = false
-    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-    if hum then hum.WalkSpeed = 16 end
+    infJumpEnabled = false
+    antiAfkEnabled = false
+
+    -- 2. Kembalikan kecepatan & fisika karakter ke kondisi normal
+    local char = player.Character
+    if char then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.WalkSpeed = 16
+            hum.PlatformStand = false
+        end
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.AssemblyLinearVelocity = Vector3.zero
+        end
+    end
+
+    -- 3. Hentikan Fly Mode & pulihkan Noclip
     stopFlying()
-    if noclipConn then noclipConn:Disconnect() end
+    disableNoclipAndRestore()
+
+    -- 4. Putus seluruh pintasan keyboard & event loop
     cleanupAllConnections()
-    screenGui:Destroy()
+
+    -- 5. Hapus seluruh tampilan GUI
+    if screenGui and screenGui.Parent then
+        screenGui:Destroy()
+    end
+end
+
+-- ==========================================================
+-- DIALOG KONFIRMASI PENUTUPAN SKRIP (SAAT KLIK ✕)
+-- ==========================================================
+local confirmBackdrop = Instance.new("TextButton", mainFrame)
+confirmBackdrop.Size = UDim2.new(1, 0, 1, 0)
+confirmBackdrop.BackgroundColor3 = Color3.fromRGB(6, 8, 12)
+confirmBackdrop.BackgroundTransparency = 0.22
+confirmBackdrop.Text = ""
+confirmBackdrop.AutoButtonColor = false
+confirmBackdrop.Visible = false
+confirmBackdrop.ZIndex = 50
+
+local confirmModal = Instance.new("Frame", confirmBackdrop)
+confirmModal.Size = UDim2.new(0, 320, 0, 165)
+confirmModal.Position = UDim2.new(0.5, -160, 0.5, -82)
+confirmModal.BackgroundColor3 = THEME.BgSidebar
+confirmModal.BorderSizePixel = 0
+confirmModal.ZIndex = 51
+Instance.new("UICorner", confirmModal).CornerRadius = UDim.new(0, 12)
+
+local modalStroke = Instance.new("UIStroke", confirmModal)
+modalStroke.Color = THEME.Danger
+modalStroke.Thickness = 1.5
+
+local modalTitle = Instance.new("TextLabel", confirmModal)
+modalTitle.Position = UDim2.new(0, 18, 0, 16)
+modalTitle.Size = UDim2.new(1, -36, 0, 22)
+modalTitle.BackgroundTransparency = 1
+modalTitle.Text = "⚠️ Tutup & Matikan Skrip?"
+modalTitle.TextColor3 = THEME.TextPrimary
+modalTitle.TextXAlignment = Enum.TextXAlignment.Left
+modalTitle.Font = Enum.Font.GothamBlack
+modalTitle.TextSize = 14
+modalTitle.ZIndex = 52
+
+local modalDesc = Instance.new("TextLabel", confirmModal)
+modalDesc.Position = UDim2.new(0, 18, 0, 44)
+modalDesc.Size = UDim2.new(1, -36, 0, 52)
+modalDesc.BackgroundTransparency = 1
+modalDesc.Text = "Apakah kamu yakin ingin menutup Papma Keuh? Semua efek aktif (Speed, Fly, Noclip, dll.) akan otomatis dimatikan dan dikembalikan ke normal."
+modalDesc.TextColor3 = THEME.TextMuted
+modalDesc.TextWrapped = true
+modalDesc.TextXAlignment = Enum.TextXAlignment.Left
+modalDesc.TextYAlignment = Enum.TextYAlignment.Top
+modalDesc.Font = Enum.Font.Gotham
+modalDesc.TextSize = 11
+modalDesc.ZIndex = 52
+
+local cancelCloseBtn = Instance.new("TextButton", confirmModal)
+cancelCloseBtn.Position = UDim2.new(0, 18, 1, -48)
+cancelCloseBtn.Size = UDim2.new(0.46, 0, 0, 32)
+cancelCloseBtn.BackgroundColor3 = THEME.BgCard
+cancelCloseBtn.Text = "Batal"
+cancelCloseBtn.TextColor3 = THEME.TextPrimary
+cancelCloseBtn.Font = Enum.Font.GothamBold
+cancelCloseBtn.TextSize = 12
+cancelCloseBtn.ZIndex = 52
+Instance.new("UICorner", cancelCloseBtn).CornerRadius = UDim.new(0, 8)
+local cancelStroke = Instance.new("UIStroke", cancelCloseBtn)
+cancelStroke.Color = THEME.Border
+cancelStroke.Thickness = 1
+
+local confirmCloseBtn = Instance.new("TextButton", confirmModal)
+confirmCloseBtn.Position = UDim2.new(0.54, -18, 1, -48)
+confirmCloseBtn.Size = UDim2.new(0.46, 0, 0, 32)
+confirmCloseBtn.BackgroundColor3 = THEME.Danger
+confirmCloseBtn.Text = "Ya, Tutup"
+confirmCloseBtn.TextColor3 = Color3.new(1, 1, 1)
+confirmCloseBtn.Font = Enum.Font.GothamBlack
+confirmCloseBtn.TextSize = 12
+confirmCloseBtn.ZIndex = 52
+Instance.new("UICorner", confirmCloseBtn).CornerRadius = UDim.new(0, 8)
+
+closeMainBtn.MouseButton1Click:Connect(function()
+    confirmBackdrop.Visible = true
+end)
+
+cancelCloseBtn.MouseButton1Click:Connect(function()
+    confirmBackdrop.Visible = false
+end)
+
+confirmCloseBtn.MouseButton1Click:Connect(function()
+    shutdownAndCleanup()
+end)
+
+addActionButton(settingsPage, "Tutup Permanen (Unload GUI)", "Matikan semua efek aktif dan hapus panel dari layar", "UNLOAD", THEME.Danger, function()
+    confirmBackdrop.Visible = true
 end)
 
 -- ----------------------------------------------------------
 -- 4. KATEGORI: INFO (INFORMASI DEVELOPER & AKUN)
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang Sistem")
-addInfoBanner(infoPage, "⚡ Papma Keuh v2.1 — Modern Universal Suite\nCreated & Owned by: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v2.2 — Modern Universal Suite\nCreated & Owned by: Collaps", THEME.Accent)
 
-addSectionHeader(infoPage, "Pintasan Keyboard Aktif")
-addInfoBanner(infoPage, "• [F] : Hidupkan / Matikan Fly Mode secara instan\n• [RightShift] : Sembunyikan / Tampilkan Menu Utama", THEME.Border)
+addSectionHeader(infoPage, "Pintasan Keyboard & Kontrol")
+addInfoBanner(infoPage, "• [F] : Hidupkan / Matikan Fly Mode secara instan\n• [RightShift] / [—] : Sembunyikan / Tampilkan Menu\n• [✕] : Tutup skrip & matikan semua efek aktif", THEME.Border)
 
 addSectionHeader(infoPage, "Detail Sesi & Pengguna")
 addInfoBanner(infoPage, string.format("Pengguna Aktif: %s (@%s)\nUser ID: %d • Place ID: %d", player.DisplayName, player.Name, player.UserId, game.PlaceId), THEME.Border)
