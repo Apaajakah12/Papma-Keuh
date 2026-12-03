@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v2.9 — STABLE ZERO-JITTER & MINIMALIST SUITE
+    PAPMA KEUH v3.0 — ZERO-JITTER & CLEAN-LANDING SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -341,7 +341,7 @@ Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 local steps = {
     { pct = 0.45, text = "Mengunci Zero-Jitter Stabilizer...", waitTime = 0.18 },
-    { pct = 0.85, text = "Menyiapkan UI & Teleport...", waitTime = 0.18 },
+    { pct = 0.85, text = "Menyiapkan UI & Clean Landing...", waitTime = 0.18 },
     { pct = 1.00, text = "Siap digunakan!", waitTime = 0.16 },
 }
 
@@ -367,7 +367,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.9)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.0)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -930,6 +930,10 @@ local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 
 local function stopFlying()
+    local wasFlying = flyEnabled
+    local savedPos = flyPos
+    local savedLook = flyLook
+
     flyEnabled = false
     isPulsingGround = false
     flyPos = nil
@@ -950,16 +954,48 @@ local function stopFlying()
     local char = player.Character
     if char then
         local hum = char:FindFirstChildOfClass("Humanoid")
+        local root = char:FindFirstChild("HumanoidRootPart")
+
         if hum then
             hum.AutoRotate = true
+            hum.PlatformStand = false
             hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
             hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-            hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Running, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
         end
-        local root = char:FindFirstChild("HumanoidRootPart")
-        if root then
+
+        if wasFlying and root and root.Parent then
             root.AssemblyLinearVelocity = Vector3.zero
             root.AssemblyAngularVelocity = Vector3.zero
+
+            if hum and hum.Health > 0 then
+                local checkOrigin = savedPos or root.Position
+                local standOffset = hum.HipHeight + (root.Size.Y * 0.5)
+                rayParams.FilterDescendantsInstances = { char }
+                local floorRay = workspace:Raycast(checkOrigin + Vector3.new(0, 1, 0), Vector3.new(0, -(standOffset + 2.5), 0), rayParams)
+
+                if floorRay then
+                    -- Pastikan kaki mendarat tepat di atas lantai tanpa terjepit
+                    local cleanY = floorRay.Position.Y + standOffset + 0.05
+                    local finalPos = Vector3.new(checkOrigin.X, math.max(checkOrigin.Y, cleanY), checkOrigin.Z)
+                    root.CFrame = CFrame.lookAt(finalPos, finalPos + savedLook)
+                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                else
+                    hum:ChangeState(Enum.HumanoidStateType.Freefall)
+                end
+
+                -- Konfirmasi di frame berikutnya agar Humanoid benar-benar keluar dari Climbing
+                task.defer(function()
+                    if not flyEnabled and hum and hum.Parent and hum.Health > 0 then
+                        local st = hum:GetState()
+                        if st == Enum.HumanoidStateType.Climbing or st == Enum.HumanoidStateType.GettingUp then
+                            hum:ChangeState(floorRay and Enum.HumanoidStateType.Running or Enum.HumanoidStateType.Freefall)
+                        end
+                        hum.WalkSpeed = speedEnabled and customWalkSpeed or 16
+                    end
+                end)
+            end
         end
     end
 end
@@ -1080,7 +1116,7 @@ local function toggleFlyMode()
     end
 end
 
-flyToggleObj = addToggle(playerPage, "Stealth Fly [F]", "Hover stabil tanpa getar & turun • WASD/Space/Ctrl", false, function(state)
+flyToggleObj = addToggle(playerPage, "Stealth Fly [F]", "Hover stabil & mendarat mulus • WASD/Space/Ctrl", false, function(state)
     if state then
         startFlying()
         if not flyEnabled and flyToggleObj then
@@ -1342,7 +1378,6 @@ tpExecBtn.MouseButton1Click:Connect(function()
     root.AssemblyAngularVelocity = Vector3.zero
     root.CFrame = destCFrame
 
-    -- Sinkronkan posisi Stealth Fly agar tidak menarik balik ke koordinat lama
     if flyEnabled then
         flyPos = destCFrame.Position
     end
@@ -1533,10 +1568,13 @@ local function shutdownAndCleanup()
             hum.AutoRotate = true
             hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
             hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Running, true)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
         end
         local root = char:FindFirstChild("HumanoidRootPart")
         if root then
             root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
         end
     end
 
@@ -1649,7 +1687,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v2.9 • Stable Zero-Jitter & Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v3.0 • Zero-Jitter & Clean-Landing Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Pintasan")
 addInfoBanner(infoPage, "[F] Stealth Fly • [RShift] Hide/Show • [X] Matikan Skrip", THEME.Border)
