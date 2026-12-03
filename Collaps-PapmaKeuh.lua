@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v2.8 — STABLE ZERO-JITTER & MINIMALIST SUITE
+    PAPMA KEUH v2.9 — STABLE ZERO-JITTER & MINIMALIST SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -255,7 +255,6 @@ local function awaitPasswordValidation()
         task.wait(0.05)
     end
 
-    -- Pastikan authFrame selalu dihancurkan oleh thread utama sebelum lanjut
     if authFrame and authFrame.Parent then
         authFrame:Destroy()
     end
@@ -342,7 +341,7 @@ Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 local steps = {
     { pct = 0.45, text = "Mengunci Zero-Jitter Stabilizer...", waitTime = 0.18 },
-    { pct = 0.85, text = "Menyiapkan UI minimalis...", waitTime = 0.18 },
+    { pct = 0.85, text = "Menyiapkan UI & Teleport...", waitTime = 0.18 },
     { pct = 1.00, text = "Siap digunakan!", waitTime = 0.16 },
 }
 
@@ -368,7 +367,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.8)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.9)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -860,7 +859,7 @@ local settingsPage = createTab("Settings", "⚙️", 3)
 local infoPage = createTab("Info", "ℹ️", 4)
 
 -- ----------------------------------------------------------
--- 1. KATEGORI: PLAYER (UNIVERSAL SPEED + ZERO-JITTER FLY)
+-- 1. KATEGORI: PLAYER (SPEED + ZERO-JITTER FLY + TELEPORT)
 -- ----------------------------------------------------------
 addSectionHeader(playerPage, "Kecepatan & Gerak")
 
@@ -1107,6 +1106,250 @@ addSlider(playerPage, "Kecepatan Terbang", 16, 150, 48, "SPD", function(val)
     flySpeed = val
 end)
 
+-- ----------------------------------------------------------
+-- TELEPORT KE PLAYER LAIN (SINKRON DENGAN STEALTH FLY)
+-- ----------------------------------------------------------
+addSectionHeader(playerPage, "Teleportasi Pemain")
+
+local selectedTargetPlayer = nil
+local tpStatusToken = 0
+
+local tpCard = Instance.new("Frame", playerPage)
+tpCard.Size = UDim2.new(1, 0, 0, 38)
+tpCard.BackgroundColor3 = THEME.BgCard
+tpCard.BorderSizePixel = 0
+Instance.new("UICorner", tpCard).CornerRadius = UDim.new(0, 7)
+local tpCardStroke = Instance.new("UIStroke", tpCard)
+tpCardStroke.Color = THEME.Border
+tpCardStroke.Thickness = 0.8
+
+local tpTitle = Instance.new("TextLabel", tpCard)
+tpTitle.Position = UDim2.new(0, 10, 0, 5)
+tpTitle.Size = UDim2.new(1, -144, 0, 14)
+tpTitle.BackgroundTransparency = 1
+tpTitle.Text = "Teleport ke Player"
+tpTitle.TextColor3 = THEME.TextPrimary
+tpTitle.TextXAlignment = Enum.TextXAlignment.Left
+tpTitle.TextTruncate = Enum.TextTruncate.AtEnd
+tpTitle.Font = Enum.Font.GothamBold
+tpTitle.TextSize = 10.5
+
+local tpSub = Instance.new("TextLabel", tpCard)
+tpSub.Position = UDim2.new(0, 10, 0, 20)
+tpSub.Size = UDim2.new(1, -144, 0, 13)
+tpSub.BackgroundTransparency = 1
+tpSub.Text = "Target: Belum dipilih"
+tpSub.TextColor3 = THEME.TextMuted
+tpSub.TextXAlignment = Enum.TextXAlignment.Left
+tpSub.TextTruncate = Enum.TextTruncate.AtEnd
+tpSub.Font = Enum.Font.Gotham
+tpSub.TextSize = 8.8
+
+local selectTargetBtn = Instance.new("TextButton", tpCard)
+selectTargetBtn.Position = UDim2.new(1, -128, 0.5, -10.5)
+selectTargetBtn.Size = UDim2.new(0, 62, 0, 21)
+selectTargetBtn.BackgroundColor3 = THEME.BgInput
+selectTargetBtn.Text = "PILIH ▾"
+selectTargetBtn.TextColor3 = THEME.TextPrimary
+selectTargetBtn.Font = Enum.Font.GothamBold
+selectTargetBtn.TextSize = 9
+Instance.new("UICorner", selectTargetBtn).CornerRadius = UDim.new(0, 5)
+local selectTargetStroke = Instance.new("UIStroke", selectTargetBtn)
+selectTargetStroke.Color = THEME.Border
+selectTargetStroke.Thickness = 0.8
+
+local tpExecBtn = Instance.new("TextButton", tpCard)
+tpExecBtn.Position = UDim2.new(1, -60, 0.5, -10.5)
+tpExecBtn.Size = UDim2.new(0, 50, 0, 21)
+tpExecBtn.BackgroundColor3 = THEME.Accent
+tpExecBtn.Text = "TP"
+tpExecBtn.TextColor3 = Color3.fromRGB(10, 14, 20)
+tpExecBtn.Font = Enum.Font.GothamBlack
+tpExecBtn.TextSize = 9.5
+Instance.new("UICorner", tpExecBtn).CornerRadius = UDim.new(0, 5)
+
+local tpDropdown = Instance.new("Frame", playerPage)
+tpDropdown.Size = UDim2.new(1, 0, 0, 126)
+tpDropdown.BackgroundColor3 = THEME.BgCard
+tpDropdown.BorderSizePixel = 0
+tpDropdown.Visible = false
+Instance.new("UICorner", tpDropdown).CornerRadius = UDim.new(0, 7)
+local tpDropStroke = Instance.new("UIStroke", tpDropdown)
+tpDropStroke.Color = THEME.AccentDark
+tpDropStroke.Thickness = 0.8
+
+local tpSearchBox = Instance.new("TextBox", tpDropdown)
+tpSearchBox.Position = UDim2.new(0, 8, 0, 7)
+tpSearchBox.Size = UDim2.new(1, -16, 0, 22)
+tpSearchBox.BackgroundColor3 = THEME.BgInput
+tpSearchBox.PlaceholderText = "Cari nama / @username..."
+tpSearchBox.Text = ""
+tpSearchBox.TextColor3 = THEME.TextPrimary
+tpSearchBox.Font = Enum.Font.Gotham
+tpSearchBox.TextSize = 9.5
+tpSearchBox.ClearTextOnFocus = false
+Instance.new("UICorner", tpSearchBox).CornerRadius = UDim.new(0, 5)
+
+local tpScroll = Instance.new("ScrollingFrame", tpDropdown)
+tpScroll.Position = UDim2.new(0, 8, 0, 34)
+tpScroll.Size = UDim2.new(1, -16, 1, -41)
+tpScroll.BackgroundTransparency = 1
+tpScroll.BorderSizePixel = 0
+tpScroll.ScrollBarThickness = 2
+tpScroll.ScrollBarImageColor3 = THEME.Accent
+tpScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+tpScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+
+local tpListLayout = Instance.new("UIListLayout", tpScroll)
+tpListLayout.Padding = UDim.new(0, 3)
+tpListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local function getTargetDefaultLabel()
+    if selectedTargetPlayer and selectedTargetPlayer.Parent == Players then
+        return string.format("Target: %s (@%s)", selectedTargetPlayer.DisplayName, selectedTargetPlayer.Name)
+    end
+    return "Target: Belum dipilih"
+end
+
+local function showTpFeedback(msg, color)
+    tpStatusToken += 1
+    local token = tpStatusToken
+    tpSub.TextColor3 = color
+    tpSub.Text = msg
+    task.delay(1.8, function()
+        if tpStatusToken == token and tpSub and tpSub.Parent then
+            tpSub.TextColor3 = THEME.TextMuted
+            tpSub.Text = getTargetDefaultLabel()
+        end
+    end)
+end
+
+local function refreshPlayerDropdown()
+    for _, child in ipairs(tpScroll:GetChildren()) do
+        if child:IsA("TextButton") or child:IsA("TextLabel") then
+            child:Destroy()
+        end
+    end
+
+    local query = tpSearchBox.Text:match("^%s*(.-)%s*$"):lower()
+    local count = 0
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= player then
+            local disp = plr.DisplayName
+            local uname = plr.Name
+            if query == "" or disp:lower():find(query, 1, true) or uname:lower():find(query, 1, true) then
+                count += 1
+                local isSelected = (selectedTargetPlayer == plr)
+
+                local itemBtn = Instance.new("TextButton", tpScroll)
+                itemBtn.LayoutOrder = count
+                itemBtn.Size = UDim2.new(1, -4, 0, 22)
+                itemBtn.BackgroundColor3 = isSelected and THEME.AccentDark or THEME.BgInput
+                itemBtn.Text = string.format("  %s (@%s)", disp, uname)
+                itemBtn.TextColor3 = isSelected and Color3.new(1, 1, 1) or THEME.TextPrimary
+                itemBtn.TextXAlignment = Enum.TextXAlignment.Left
+                itemBtn.TextTruncate = Enum.TextTruncate.AtEnd
+                itemBtn.Font = isSelected and Enum.Font.GothamBold or Enum.Font.GothamMedium
+                itemBtn.TextSize = 9.2
+                Instance.new("UICorner", itemBtn).CornerRadius = UDim.new(0, 5)
+
+                itemBtn.MouseButton1Click:Connect(function()
+                    selectedTargetPlayer = plr
+                    tpStatusToken += 1
+                    tpSub.TextColor3 = THEME.TextMuted
+                    tpSub.Text = getTargetDefaultLabel()
+                    tpDropdown.Visible = false
+                    selectTargetBtn.Text = "PILIH ▾"
+                end)
+            end
+        end
+    end
+
+    if count == 0 then
+        local emptyLbl = Instance.new("TextLabel", tpScroll)
+        emptyLbl.Size = UDim2.new(1, 0, 0, 24)
+        emptyLbl.BackgroundTransparency = 1
+        emptyLbl.Text = "Tidak ada pemain lain ditemukan"
+        emptyLbl.TextColor3 = THEME.TextMuted
+        emptyLbl.Font = Enum.Font.Gotham
+        emptyLbl.TextSize = 9
+    end
+end
+
+selectTargetBtn.MouseButton1Click:Connect(function()
+    local nextState = not tpDropdown.Visible
+    tpDropdown.Visible = nextState
+    selectTargetBtn.Text = nextState and "TUTUP ▴" or "PILIH ▾"
+    if nextState then
+        refreshPlayerDropdown()
+    end
+end)
+
+tpSearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    if tpDropdown.Visible then
+        refreshPlayerDropdown()
+    end
+end)
+
+trackConnection(Players.PlayerAdded:Connect(function()
+    if tpDropdown.Visible then
+        refreshPlayerDropdown()
+    end
+end))
+
+trackConnection(Players.PlayerRemoving:Connect(function(leavingPlr)
+    if selectedTargetPlayer == leavingPlr then
+        selectedTargetPlayer = nil
+        showTpFeedback("Target keluar dari server", THEME.Danger)
+    end
+    if tpDropdown.Visible then
+        refreshPlayerDropdown()
+    end
+end))
+
+tpExecBtn.MouseButton1Click:Connect(function()
+    if not selectedTargetPlayer or selectedTargetPlayer.Parent ~= Players then
+        tpDropdown.Visible = true
+        selectTargetBtn.Text = "TUTUP ▴"
+        refreshPlayerDropdown()
+        showTpFeedback("Pilih pemain tujuan dulu!", THEME.Accent)
+        return
+    end
+
+    local char = player.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum or hum.Health <= 0 then
+        showTpFeedback("Karakter kamu belum siap!", THEME.Danger)
+        return
+    end
+
+    local targetChar = selectedTargetPlayer.Character
+    local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+    local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+    if not targetRoot or not targetHum or targetHum.Health <= 0 then
+        showTpFeedback("Target belum spawn / mati!", THEME.Danger)
+        return
+    end
+
+    if hum.Sit then
+        hum.Sit = false
+    end
+
+    local destCFrame = targetRoot.CFrame * CFrame.new(0, 1.5, 3)
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    root.CFrame = destCFrame
+
+    -- Sinkronkan posisi Stealth Fly agar tidak menarik balik ke koordinat lama
+    if flyEnabled then
+        flyPos = destCFrame.Position
+    end
+
+    showTpFeedback("Berhasil TP ke @" .. selectedTargetPlayer.Name, THEME.Success)
+end)
+
 addSectionHeader(playerPage, "Utilitas Karakter")
 
 local infJumpEnabled = false
@@ -1276,6 +1519,7 @@ local function shutdownAndCleanup()
     infJumpEnabled = false
     antiAfkEnabled = false
     groundPulseEnabled = false
+    selectedTargetPlayer = nil
 
     stopFlying()
     disableNoclipAndRestore()
@@ -1405,7 +1649,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v2.8 • Stable Zero-Jitter & Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v2.9 • Stable Zero-Jitter & Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Pintasan")
 addInfoBanner(infoPage, "[F] Stealth Fly • [RShift] Hide/Show • [X] Matikan Skrip", THEME.Border)
