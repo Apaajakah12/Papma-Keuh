@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH — UNIVERSAL ADMIN & UTILITY SYSTEM (KEY EDITION)
+    PAPMA KEUH v2.0 — MODERN UNIVERSAL SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local VirtualUser = game:GetService("VirtualUser")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -28,17 +29,33 @@ local function getValidPassword()
     return table.concat(chars)
 end
 
--- Bersihkan GUI lama jika skrip dijalankan ulang
-if playerGui:FindFirstChild("PapmaKeuhUniversal") then
-    playerGui.PapmaKeuhUniversal:Destroy()
+-- Bersihkan instance lama jika dijalankan ulang
+if playerGui:FindFirstChild("PapmaKeuhModern") then
+    playerGui.PapmaKeuhModern:Destroy()
 end
 
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "PapmaKeuhUniversal"
+screenGui.Name = "PapmaKeuhModern"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
+
+-- Palet Warna Modern
+local THEME = {
+    BgMain      = Color3.fromRGB(13, 15, 21),
+    BgSidebar   = Color3.fromRGB(17, 20, 28),
+    BgCard      = Color3.fromRGB(22, 26, 36),
+    BgInput     = Color3.fromRGB(28, 33, 45),
+    Border      = Color3.fromRGB(42, 49, 66),
+    Accent      = Color3.fromRGB(0, 210, 255),
+    AccentDark  = Color3.fromRGB(0, 140, 180),
+    TextPrimary = Color3.fromRGB(245, 248, 255),
+    TextMuted   = Color3.fromRGB(140, 152, 175),
+    SwitchOff   = Color3.fromRGB(48, 55, 72),
+    Success     = Color3.fromRGB(45, 210, 125),
+    Danger      = Color3.fromRGB(225, 65, 75),
+}
 
 local function enableSmoothDrag(frame, dragHandle)
     dragHandle = dragHandle or frame
@@ -49,7 +66,6 @@ local function enableSmoothDrag(frame, dragHandle)
             dragging = true
             dragStart = input.Position
             startPos = frame.Position
-
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
                     dragging = false
@@ -78,7 +94,7 @@ local function enableSmoothDrag(frame, dragHandle)
 end
 
 -- ==========================================================
--- TAHAP 1: LAYAR INPUT PASSWORD
+-- TAHAP 1: PASSWORD GATE
 -- ==========================================================
 local function awaitPasswordValidation()
     local authPassed = false
@@ -86,77 +102,77 @@ local function awaitPasswordValidation()
     local validPass = getValidPassword()
 
     local authFrame = Instance.new("Frame", screenGui)
-    authFrame.Size = UDim2.new(0, 330, 0, 175)
-    authFrame.Position = UDim2.new(0.5, -165, 0.5, -87)
-    authFrame.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+    authFrame.Size = UDim2.new(0, 340, 0, 185)
+    authFrame.Position = UDim2.new(0.5, -170, 0.5, -92)
+    authFrame.BackgroundColor3 = THEME.BgMain
     authFrame.BorderSizePixel = 0
-    Instance.new("UICorner", authFrame).CornerRadius = UDim.new(0, 12)
+    Instance.new("UICorner", authFrame).CornerRadius = UDim.new(0, 14)
 
     local authStroke = Instance.new("UIStroke", authFrame)
-    authStroke.Color = Color3.fromRGB(0, 225, 255)
+    authStroke.Color = THEME.Accent
     authStroke.Thickness = 1.5
 
     enableSmoothDrag(authFrame)
 
     local header = Instance.new("TextLabel", authFrame)
-    header.Position = UDim2.new(0, 18, 0, 14)
-    header.Size = UDim2.new(1, -50, 0, 22)
+    header.Position = UDim2.new(0, 20, 0, 16)
+    header.Size = UDim2.new(1, -56, 0, 22)
     header.BackgroundTransparency = 1
     header.Text = "🔒 PAPMA KEUH • SECURITY"
-    header.TextColor3 = Color3.fromRGB(255, 255, 255)
+    header.TextColor3 = THEME.TextPrimary
     header.TextXAlignment = Enum.TextXAlignment.Left
     header.Font = Enum.Font.GothamBlack
     header.TextSize = 14
 
     local closeBtn = Instance.new("TextButton", authFrame)
-    closeBtn.Position = UDim2.new(1, -34, 0, 12)
-    closeBtn.Size = UDim2.new(0, 22, 0, 22)
-    closeBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
+    closeBtn.Position = UDim2.new(1, -36, 0, 14)
+    closeBtn.Size = UDim2.new(0, 24, 0, 24)
+    closeBtn.BackgroundColor3 = THEME.BgCard
     closeBtn.Text = "✕"
-    closeBtn.TextColor3 = Color3.fromRGB(200, 200, 200)
+    closeBtn.TextColor3 = THEME.TextMuted
     closeBtn.Font = Enum.Font.GothamBold
     closeBtn.TextSize = 12
     Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
     local desc = Instance.new("TextLabel", authFrame)
-    desc.Position = UDim2.new(0, 18, 0, 38)
-    desc.Size = UDim2.new(1, -36, 0, 18)
+    desc.Position = UDim2.new(0, 20, 0, 40)
+    desc.Size = UDim2.new(1, -40, 0, 18)
     desc.BackgroundTransparency = 1
     desc.Text = "Masukkan password developer untuk membuka akses:"
-    desc.TextColor3 = Color3.fromRGB(155, 170, 185)
+    desc.TextColor3 = THEME.TextMuted
     desc.TextXAlignment = Enum.TextXAlignment.Left
     desc.Font = Enum.Font.Gotham
     desc.TextSize = 11
 
     local passBox = Instance.new("TextBox", authFrame)
-    passBox.Position = UDim2.new(0, 18, 0, 66)
-    passBox.Size = UDim2.new(1, -36, 0, 34)
-    passBox.BackgroundColor3 = Color3.fromRGB(24, 28, 38)
+    passBox.Position = UDim2.new(0, 20, 0, 68)
+    passBox.Size = UDim2.new(1, -40, 0, 36)
+    passBox.BackgroundColor3 = THEME.BgInput
     passBox.PlaceholderText = "Ketik password di sini..."
     passBox.Text = ""
-    passBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+    passBox.TextColor3 = THEME.TextPrimary
     passBox.Font = Enum.Font.GothamBold
     passBox.TextSize = 13
     passBox.ClearTextOnFocus = false
     Instance.new("UICorner", passBox).CornerRadius = UDim.new(0, 8)
     local boxStroke = Instance.new("UIStroke", passBox)
-    boxStroke.Color = Color3.fromRGB(55, 65, 85)
+    boxStroke.Color = THEME.Border
     boxStroke.Thickness = 1
 
     local infoLbl = Instance.new("TextLabel", authFrame)
-    infoLbl.Position = UDim2.new(0, 18, 0, 104)
-    infoLbl.Size = UDim2.new(1, -36, 0, 16)
+    infoLbl.Position = UDim2.new(0, 20, 0, 108)
+    infoLbl.Size = UDim2.new(1, -40, 0, 16)
     infoLbl.BackgroundTransparency = 1
     infoLbl.Text = ""
-    infoLbl.TextColor3 = Color3.fromRGB(255, 85, 85)
+    infoLbl.TextColor3 = THEME.Danger
     infoLbl.TextXAlignment = Enum.TextXAlignment.Left
     infoLbl.Font = Enum.Font.GothamMedium
     infoLbl.TextSize = 11
 
     local verifyBtn = Instance.new("TextButton", authFrame)
-    verifyBtn.Position = UDim2.new(0, 18, 0, 126)
-    verifyBtn.Size = UDim2.new(1, -36, 0, 34)
-    verifyBtn.BackgroundColor3 = Color3.fromRGB(0, 215, 245)
+    verifyBtn.Position = UDim2.new(0, 20, 0, 132)
+    verifyBtn.Size = UDim2.new(1, -40, 0, 36)
+    verifyBtn.BackgroundColor3 = THEME.Accent
     verifyBtn.Text = "VERIFIKASI & MASUK"
     verifyBtn.TextColor3 = Color3.fromRGB(10, 14, 20)
     verifyBtn.Font = Enum.Font.GothamBlack
@@ -179,20 +195,20 @@ local function awaitPasswordValidation()
 
         if inputPass == validPass then
             authPassed = true
-            infoLbl.TextColor3 = Color3.fromRGB(60, 235, 130)
-            infoLbl.Text = "Password valid! Memuat sistem..."
-            boxStroke.Color = Color3.fromRGB(60, 235, 130)
-            task.wait(0.35)
+            infoLbl.TextColor3 = THEME.Success
+            infoLbl.Text = "Password valid! Memuat Papma Keuh..."
+            boxStroke.Color = THEME.Success
+            task.wait(0.3)
             authFrame:Destroy()
         else
             attempts += 1
             passBox.Text = ""
-            boxStroke.Color = Color3.fromRGB(255, 75, 75)
+            boxStroke.Color = THEME.Danger
             if attempts >= MAX_ATTEMPTS then
                 infoLbl.Text = "Terlalu banyak percobaan salah! Akses ditutup."
                 verifyBtn.Active = false
-                verifyBtn.BackgroundColor3 = Color3.fromRGB(80, 80, 90)
-                task.wait(1.2)
+                verifyBtn.BackgroundColor3 = THEME.SwitchOff
+                task.wait(1.1)
                 closedManually = true
                 screenGui:Destroy()
             else
@@ -203,15 +219,12 @@ local function awaitPasswordValidation()
 
     verifyBtn.MouseButton1Click:Connect(checkPassword)
     passBox.FocusLost:Connect(function(enterPressed)
-        if enterPressed then
-            checkPassword()
-        end
+        if enterPressed then checkPassword() end
     end)
 
     while not authPassed and not closedManually do
         task.wait(0.05)
     end
-
     return authPassed
 end
 
@@ -220,66 +233,66 @@ if not awaitPasswordValidation() then
 end
 
 -- ==========================================================
--- TAHAP 2: LOADING GUI
+-- TAHAP 2: LOADING GUI MODERN
 -- ==========================================================
 local loaderFrame = Instance.new("Frame", screenGui)
-loaderFrame.Size = UDim2.new(0, 320, 0, 125)
-loaderFrame.Position = UDim2.new(0.5, -160, 0.5, -62)
-loaderFrame.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
+loaderFrame.Size = UDim2.new(0, 340, 0, 130)
+loaderFrame.Position = UDim2.new(0.5, -170, 0.5, -65)
+loaderFrame.BackgroundColor3 = THEME.BgMain
 loaderFrame.BorderSizePixel = 0
-Instance.new("UICorner", loaderFrame).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", loaderFrame).CornerRadius = UDim.new(0, 14)
 
 local loaderStroke = Instance.new("UIStroke", loaderFrame)
-loaderStroke.Color = Color3.fromRGB(0, 225, 255)
+loaderStroke.Color = THEME.Accent
 loaderStroke.Thickness = 1.5
 
 local titleLbl = Instance.new("TextLabel", loaderFrame)
-titleLbl.Position = UDim2.new(0, 18, 0, 14)
-titleLbl.Size = UDim2.new(1, -36, 0, 24)
+titleLbl.Position = UDim2.new(0, 20, 0, 16)
+titleLbl.Size = UDim2.new(1, -40, 0, 24)
 titleLbl.BackgroundTransparency = 1
-titleLbl.Text = "PAPMA KEUH • BY COLLAPS"
-titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLbl.Text = "PAPMA KEUH • v2.0"
+titleLbl.TextColor3 = THEME.TextPrimary
 titleLbl.TextXAlignment = Enum.TextXAlignment.Left
 titleLbl.Font = Enum.Font.GothamBlack
-titleLbl.TextSize = 15
+titleLbl.TextSize = 16
 
 local subLbl = Instance.new("TextLabel", loaderFrame)
-subLbl.Position = UDim2.new(0, 18, 0, 38)
-subLbl.Size = UDim2.new(1, -36, 0, 18)
+subLbl.Position = UDim2.new(0, 20, 0, 40)
+subLbl.Size = UDim2.new(1, -40, 0, 18)
 subLbl.BackgroundTransparency = 1
-subLbl.Text = "Otentikasi berhasil (@" .. player.Name .. ")"
-subLbl.TextColor3 = Color3.fromRGB(160, 175, 190)
+subLbl.Text = "Menyiapkan antarmuka modern..."
+subLbl.TextColor3 = THEME.TextMuted
 subLbl.TextXAlignment = Enum.TextXAlignment.Left
 subLbl.Font = Enum.Font.Gotham
 subLbl.TextSize = 12
 
 local barBg = Instance.new("Frame", loaderFrame)
-barBg.Position = UDim2.new(0, 18, 0, 72)
-barBg.Size = UDim2.new(1, -36, 0, 10)
-barBg.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
+barBg.Position = UDim2.new(0, 20, 0, 76)
+barBg.Size = UDim2.new(1, -40, 0, 8)
+barBg.BackgroundColor3 = THEME.BgInput
 barBg.BorderSizePixel = 0
 Instance.new("UICorner", barBg).CornerRadius = UDim.new(1, 0)
 
 local barFill = Instance.new("Frame", barBg)
 barFill.Size = UDim2.new(0, 0, 1, 0)
-barFill.BackgroundColor3 = Color3.fromRGB(0, 225, 255)
+barFill.BackgroundColor3 = THEME.Accent
 barFill.BorderSizePixel = 0
 Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 local statusLbl = Instance.new("TextLabel", loaderFrame)
-statusLbl.Position = UDim2.new(0, 18, 0, 90)
-statusLbl.Size = UDim2.new(1, -36, 0, 18)
+statusLbl.Position = UDim2.new(0, 20, 0, 94)
+statusLbl.Size = UDim2.new(1, -40, 0, 18)
 statusLbl.BackgroundTransparency = 1
 statusLbl.Text = "0%"
-statusLbl.TextColor3 = Color3.fromRGB(0, 225, 255)
+statusLbl.TextColor3 = THEME.Accent
 statusLbl.TextXAlignment = Enum.TextXAlignment.Right
 statusLbl.Font = Enum.Font.GothamBold
 statusLbl.TextSize = 11
 
 local steps = {
-    { pct = 0.35, text = "Memuat modul universal Papma Keuh...", waitTime = 0.28 },
-    { pct = 0.75, text = "Mengaktifkan proteksi & utilitas...", waitTime = 0.32 },
-    { pct = 1.00, text = "Siap digunakan, Collaps!", waitTime = 0.28 },
+    { pct = 0.40, text = "Memuat komponen UI & navigasi...", waitTime = 0.25 },
+    { pct = 0.80, text = "Menghubungkan modul Player & Utilitas...", waitTime = 0.28 },
+    { pct = 1.00, text = "Selamat datang, Collaps!", waitTime = 0.25 },
 }
 
 for _, step in ipairs(steps) do
@@ -288,120 +301,630 @@ for _, step in ipairs(steps) do
     TweenService:Create(barFill, TweenInfo.new(step.waitTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
         Size = UDim2.new(step.pct, 0, 1, 0)
     }):Play()
-    task.wait(step.waitTime + 0.05)
+    task.wait(step.waitTime + 0.04)
 end
 
-TweenService:Create(loaderFrame, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
-TweenService:Create(loaderStroke, TweenInfo.new(0.25), { Transparency = 1 }):Play()
+TweenService:Create(loaderFrame, TweenInfo.new(0.22), { BackgroundTransparency = 1 }):Play()
+TweenService:Create(loaderStroke, TweenInfo.new(0.22), { Transparency = 1 }):Play()
 for _, obj in ipairs(loaderFrame:GetDescendants()) do
     if obj:IsA("TextLabel") then
-        TweenService:Create(obj, TweenInfo.new(0.25), { TextTransparency = 1 }):Play()
+        TweenService:Create(obj, TweenInfo.new(0.22), { TextTransparency = 1 }):Play()
     elseif obj:IsA("Frame") then
-        TweenService:Create(obj, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
+        TweenService:Create(obj, TweenInfo.new(0.22), { BackgroundTransparency = 1 }):Play()
     end
 end
-task.wait(0.28)
+task.wait(0.24)
 loaderFrame:Destroy()
 
 -- ==========================================================
--- TAHAP 3: PANEL KONTROL UNIVERSAL
+-- TAHAP 3: MODERN SIDEBAR HUB (PAPMA KEUH v2.0)
 -- ==========================================================
-local toggleBtn = Instance.new("TextButton", screenGui)
-toggleBtn.Position = UDim2.new(0, 16, 0, 60)
-toggleBtn.Size = UDim2.new(0, 130, 0, 32)
-toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 18, 26)
-toggleBtn.Text = "⚡ PAPMA KEUH"
-toggleBtn.TextColor3 = Color3.fromRGB(0, 230, 255)
-toggleBtn.Font = Enum.Font.GothamBlack
-toggleBtn.TextSize = 11
-Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
-local btnStroke = Instance.new("UIStroke", toggleBtn)
-btnStroke.Color = Color3.fromRGB(0, 230, 255)
-btnStroke.Thickness = 1
+-- Tombol Floating Pill (Muncul saat GUI di-minimize / disembunyikan)
+local floatingBtn = Instance.new("TextButton", screenGui)
+floatingBtn.Position = UDim2.new(0, 18, 0, 62)
+floatingBtn.Size = UDim2.new(0, 138, 0, 34)
+floatingBtn.BackgroundColor3 = THEME.BgMain
+floatingBtn.Text = "⚡ PAPMA KEUH"
+floatingBtn.TextColor3 = THEME.Accent
+floatingBtn.Font = Enum.Font.GothamBlack
+floatingBtn.TextSize = 11
+floatingBtn.Visible = false
+Instance.new("UICorner", floatingBtn).CornerRadius = UDim.new(1, 0)
+local floatStroke = Instance.new("UIStroke", floatingBtn)
+floatStroke.Color = THEME.Accent
+floatStroke.Thickness = 1.2
+enableSmoothDrag(floatingBtn)
 
-local panel = Instance.new("Frame", screenGui)
-panel.Position = UDim2.new(0, 16, 0, 100)
-panel.Size = UDim2.new(0, 245, 0, 245)
-panel.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
-panel.BackgroundTransparency = 0.06
-panel.Visible = true
-Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 10)
-local panelStroke = Instance.new("UIStroke", panel)
-panelStroke.Color = Color3.fromRGB(50, 60, 75)
-panelStroke.Thickness = 1
+-- Jendela Utama
+local mainFrame = Instance.new("Frame", screenGui)
+mainFrame.Size = UDim2.new(0, 520, 0, 345)
+mainFrame.Position = UDim2.new(0.5, -260, 0.5, -172)
+mainFrame.BackgroundColor3 = THEME.BgMain
+mainFrame.BorderSizePixel = 0
+mainFrame.ClipsDescendants = true
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 14)
 
-local topBar = Instance.new("Frame", panel)
-topBar.Size = UDim2.new(1, 0, 0, 26)
-topBar.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
-topBar.BorderSizePixel = 0
-Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
+local mainStroke = Instance.new("UIStroke", mainFrame)
+mainStroke.Color = THEME.Border
+mainStroke.Thickness = 1.2
 
-local topTitle = Instance.new("TextLabel", topBar)
-topTitle.Position = UDim2.new(0, 10, 0, 0)
-topTitle.Size = UDim2.new(1, -20, 1, 0)
-topTitle.BackgroundTransparency = 1
-topTitle.Text = "⚡ PAPMA KEUH • COLLAPS"
-topTitle.TextColor3 = Color3.fromRGB(0, 225, 255)
-topTitle.TextXAlignment = Enum.TextXAlignment.Left
-topTitle.Font = Enum.Font.GothamBlack
-topTitle.TextSize = 11
+-- Header Atas
+local headerBar = Instance.new("Frame", mainFrame)
+headerBar.Size = UDim2.new(1, 0, 0, 44)
+headerBar.BackgroundColor3 = THEME.BgSidebar
+headerBar.BorderSizePixel = 0
+enableSmoothDrag(mainFrame, headerBar)
 
-enableSmoothDrag(panel, topBar)
+local headerDivider = Instance.new("Frame", headerBar)
+headerDivider.Position = UDim2.new(0, 0, 1, -1)
+headerDivider.Size = UDim2.new(1, 0, 0, 1)
+headerDivider.BackgroundColor3 = THEME.Border
+headerDivider.BorderSizePixel = 0
 
-toggleBtn.MouseButton1Click:Connect(function()
-    panel.Visible = not panel.Visible
+local brandTitle = Instance.new("TextLabel", headerBar)
+brandTitle.Position = UDim2.new(0, 16, 0, 0)
+brandTitle.Size = UDim2.new(0, 160, 1, 0)
+brandTitle.BackgroundTransparency = 1
+brandTitle.Text = "⚡ PAPMA KEUH"
+brandTitle.TextColor3 = THEME.TextPrimary
+brandTitle.TextXAlignment = Enum.TextXAlignment.Left
+brandTitle.Font = Enum.Font.GothamBlack
+brandTitle.TextSize = 14
+
+local versionBadge = Instance.new("TextLabel", headerBar)
+versionBadge.Position = UDim2.new(0, 138, 0.5, -10)
+versionBadge.Size = UDim2.new(0, 78, 0, 20)
+versionBadge.BackgroundColor3 = THEME.BgCard
+versionBadge.Text = "BY COLLAPS"
+versionBadge.TextColor3 = THEME.Accent
+versionBadge.Font = Enum.Font.GothamBold
+versionBadge.TextSize = 9
+Instance.new("UICorner", versionBadge).CornerRadius = UDim.new(0, 5)
+local badgeStroke = Instance.new("UIStroke", versionBadge)
+badgeStroke.Color = THEME.AccentDark
+badgeStroke.Thickness = 1
+
+local minBtn = Instance.new("TextButton", headerBar)
+minBtn.Position = UDim2.new(1, -38, 0.5, -13)
+minBtn.Size = UDim2.new(0, 26, 0, 26)
+minBtn.BackgroundColor3 = THEME.BgCard
+minBtn.Text = "—"
+minBtn.TextColor3 = THEME.TextMuted
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 12
+Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
+
+local function toggleMainVisibility(show)
+    if show == nil then show = not mainFrame.Visible end
+    mainFrame.Visible = show
+    floatingBtn.Visible = not show
+end
+
+minBtn.MouseButton1Click:Connect(function()
+    toggleMainVisibility(false)
+end)
+
+floatingBtn.MouseButton1Click:Connect(function()
+    toggleMainVisibility(true)
 end)
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
-        panel.Visible = not panel.Visible
+        toggleMainVisibility()
     end
 end)
 
-local function makeBtn(text, yPos, color, callback)
-    local b = Instance.new("TextButton", panel)
-    b.Position = UDim2.new(0.05, 0, 0, yPos)
-    b.Size = UDim2.new(0.9, 0, 0, 28)
-    b.BackgroundColor3 = color
-    b.Text = text
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 12
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    b.MouseButton1Click:Connect(callback)
-    return b
+-- Sidebar Kiri
+local sidebar = Instance.new("Frame", mainFrame)
+sidebar.Position = UDim2.new(0, 0, 0, 44)
+sidebar.Size = UDim2.new(0, 140, 1, -44)
+sidebar.BackgroundColor3 = THEME.BgSidebar
+sidebar.BorderSizePixel = 0
+
+local sideDivider = Instance.new("Frame", sidebar)
+sideDivider.Position = UDim2.new(1, -1, 0, 0)
+sideDivider.Size = UDim2.new(0, 1, 1, 0)
+sideDivider.BackgroundColor3 = THEME.Border
+sideDivider.BorderSizePixel = 0
+
+local tabListContainer = Instance.new("Frame", sidebar)
+tabListContainer.Position = UDim2.new(0, 10, 0, 12)
+tabListContainer.Size = UDim2.new(1, -20, 1, -55)
+tabListContainer.BackgroundTransparency = 1
+
+local tabLayout = Instance.new("UIListLayout", tabListContainer)
+tabLayout.Padding = UDim.new(0, 6)
+tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+local sideFooter = Instance.new("TextLabel", sidebar)
+sideFooter.Position = UDim2.new(0, 10, 1, -32)
+sideFooter.Size = UDim2.new(1, -20, 0, 24)
+sideFooter.BackgroundTransparency = 1
+sideFooter.Text = "[RightShift] Toggle"
+sideFooter.TextColor3 = THEME.TextMuted
+sideFooter.Font = Enum.Font.Gotham
+sideFooter.TextSize = 10
+
+-- Area Konten Kanan
+local contentHolder = Instance.new("Frame", mainFrame)
+contentHolder.Position = UDim2.new(0, 140, 0, 44)
+contentHolder.Size = UDim2.new(1, -140, 1, -44)
+contentHolder.BackgroundTransparency = 1
+
+-- ==========================================================
+-- UI COMPONENT BUILDERS (TABS, TOGGLES, SLIDERS, CARDS)
+-- ==========================================================
+local tabs = {}
+local activeTabName = nil
+
+local function createTab(name, icon, order)
+    local tabBtn = Instance.new("TextButton", tabListContainer)
+    tabBtn.LayoutOrder = order
+    tabBtn.Size = UDim2.new(1, 0, 0, 34)
+    tabBtn.BackgroundColor3 = THEME.BgCard
+    tabBtn.BackgroundTransparency = 1
+    tabBtn.Text = ""
+    tabBtn.AutoButtonColor = false
+    Instance.new("UICorner", tabBtn).CornerRadius = UDim.new(0, 8)
+
+    local indicator = Instance.new("Frame", tabBtn)
+    indicator.Position = UDim2.new(0, 0, 0.2, 0)
+    indicator.Size = UDim2.new(0, 3, 0.6, 0)
+    indicator.BackgroundColor3 = THEME.Accent
+    indicator.BackgroundTransparency = 1
+    indicator.BorderSizePixel = 0
+    Instance.new("UICorner", indicator).CornerRadius = UDim.new(1, 0)
+
+    local lbl = Instance.new("TextLabel", tabBtn)
+    lbl.Position = UDim2.new(0, 12, 0, 0)
+    lbl.Size = UDim2.new(1, -16, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = icon .. "  " .. name
+    lbl.TextColor3 = THEME.TextMuted
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 12
+
+    local page = Instance.new("ScrollingFrame", contentHolder)
+    page.Size = UDim2.new(1, 0, 1, 0)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 3
+    page.ScrollBarImageColor3 = THEME.Accent
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.Visible = false
+
+    local pagePad = Instance.new("UIPadding", page)
+    pagePad.PaddingTop = UDim.new(0, 12)
+    pagePad.PaddingBottom = UDim.new(0, 14)
+    pagePad.PaddingLeft = UDim.new(0, 14)
+    pagePad.PaddingRight = UDim.new(0, 14)
+
+    local pageLayout = Instance.new("UIListLayout", page)
+    pageLayout.Padding = UDim.new(0, 8)
+    pageLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+    tabs[name] = {
+        btn = tabBtn,
+        indicator = indicator,
+        lbl = lbl,
+        page = page,
+    }
+
+    local function selectThisTab()
+        if activeTabName == name then return end
+        activeTabName = name
+        for tName, tData in pairs(tabs) do
+            local isSelected = (tName == name)
+            tData.page.Visible = isSelected
+            TweenService:Create(tData.btn, TweenInfo.new(0.18), {
+                BackgroundTransparency = isSelected and 0 or 1
+            }):Play()
+            TweenService:Create(tData.indicator, TweenInfo.new(0.18), {
+                BackgroundTransparency = isSelected and 0 or 1
+            }):Play()
+            TweenService:Create(tData.lbl, TweenInfo.new(0.18), {
+                TextColor3 = isSelected and THEME.TextPrimary or THEME.TextMuted
+            }):Play()
+        end
+    end
+
+    tabBtn.MouseButton1Click:Connect(selectThisTab)
+    return page, selectThisTab
 end
 
--- 1. Speed Boost
-local speedOn = false
-local speedBtn
-speedBtn = makeBtn("⚡ Speed Boost: OFF", 34, Color3.fromRGB(35, 115, 220), function()
-    speedOn = not speedOn
+local function addSectionHeader(parent, text)
+    local lbl = Instance.new("TextLabel", parent)
+    lbl.Size = UDim2.new(1, 0, 0, 18)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = string.upper(text)
+    lbl.TextColor3 = THEME.Accent
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Font = Enum.Font.GothamBlack
+    lbl.TextSize = 10
+    return lbl
+end
+
+local function addInfoBanner(parent, text, borderColor)
+    local card = Instance.new("Frame", parent)
+    card.Size = UDim2.new(1, 0, 0, 42)
+    card.BackgroundColor3 = THEME.BgCard
+    card.BorderSizePixel = 0
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
+    local stroke = Instance.new("UIStroke", card)
+    stroke.Color = borderColor or THEME.Border
+    stroke.Thickness = 1
+
+    local lbl = Instance.new("TextLabel", card)
+    lbl.Position = UDim2.new(0, 12, 0, 4)
+    lbl.Size = UDim2.new(1, -24, 1, -8)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = THEME.TextMuted
+    lbl.TextWrapped = true
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Font = Enum.Font.GothamMedium
+    lbl.TextSize = 11
+    return card
+end
+
+local function addToggle(parent, title, subtitle, defaultState, callback)
+    local state = defaultState or false
+
+    local card = Instance.new("Frame", parent)
+    card.Size = UDim2.new(1, 0, 0, 48)
+    card.BackgroundColor3 = THEME.BgCard
+    card.BorderSizePixel = 0
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 9)
+    local stroke = Instance.new("UIStroke", card)
+    stroke.Color = THEME.Border
+    stroke.Thickness = 1
+
+    local titleLbl = Instance.new("TextLabel", card)
+    titleLbl.Position = UDim2.new(0, 12, 0, 7)
+    titleLbl.Size = UDim2.new(1, -74, 0, 18)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Text = title
+    titleLbl.TextColor3 = THEME.TextPrimary
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextSize = 12
+
+    local subLbl = Instance.new("TextLabel", card)
+    subLbl.Position = UDim2.new(0, 12, 0, 25)
+    subLbl.Size = UDim2.new(1, -74, 0, 16)
+    subLbl.BackgroundTransparency = 1
+    subLbl.Text = subtitle
+    subLbl.TextColor3 = THEME.TextMuted
+    subLbl.TextXAlignment = Enum.TextXAlignment.Left
+    subLbl.Font = Enum.Font.Gotham
+    subLbl.TextSize = 10
+
+    -- Pill Switch Modern
+    local switchBg = Instance.new("TextButton", card)
+    switchBg.Position = UDim2.new(1, -56, 0.5, -11)
+    switchBg.Size = UDim2.new(0, 44, 0, 22)
+    switchBg.BackgroundColor3 = state and THEME.Accent or THEME.SwitchOff
+    switchBg.Text = ""
+    switchBg.AutoButtonColor = false
+    Instance.new("UICorner", switchBg).CornerRadius = UDim.new(1, 0)
+
+    local knob = Instance.new("Frame", switchBg)
+    knob.Size = UDim2.new(0, 16, 0, 16)
+    knob.Position = state and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
+    knob.BackgroundColor3 = Color3.new(1, 1, 1)
+    knob.BorderSizePixel = 0
+    Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+    local function setState(newState, silent)
+        state = newState
+        TweenService:Create(switchBg, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {
+            BackgroundColor3 = state and THEME.Accent or THEME.SwitchOff
+        }):Play()
+        TweenService:Create(knob, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {
+            Position = state and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
+        }):Play()
+        if not silent and callback then
+            callback(state)
+        end
+    end
+
+    switchBg.MouseButton1Click:Connect(function()
+        setState(not state, false)
+    end)
+
+    return {
+        Set = setState,
+        Get = function() return state end
+    }
+end
+
+local function addSlider(parent, title, minVal, maxVal, defaultVal, unit, callback)
+    local currentVal = math.clamp(defaultVal, minVal, maxVal)
+
+    local card = Instance.new("Frame", parent)
+    card.Size = UDim2.new(1, 0, 0, 56)
+    card.BackgroundColor3 = THEME.BgCard
+    card.BorderSizePixel = 0
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 9)
+    local stroke = Instance.new("UIStroke", card)
+    stroke.Color = THEME.Border
+    stroke.Thickness = 1
+
+    local titleLbl = Instance.new("TextLabel", card)
+    titleLbl.Position = UDim2.new(0, 12, 0, 7)
+    titleLbl.Size = UDim2.new(0.65, 0, 0, 18)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Text = title
+    titleLbl.TextColor3 = THEME.TextPrimary
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextSize = 12
+
+    local valLbl = Instance.new("TextLabel", card)
+    valLbl.Position = UDim2.new(0.65, 0, 0, 7)
+    valLbl.Size = UDim2.new(0.35, -12, 0, 18)
+    valLbl.BackgroundTransparency = 1
+    valLbl.Text = tostring(currentVal) .. " " .. (unit or "")
+    valLbl.TextColor3 = THEME.Accent
+    valLbl.TextXAlignment = Enum.TextXAlignment.Right
+    valLbl.Font = Enum.Font.GothamBlack
+    valLbl.TextSize = 11
+
+    local track = Instance.new("TextButton", card)
+    track.Position = UDim2.new(0, 12, 0, 34)
+    track.Size = UDim2.new(1, -24, 0, 8)
+    track.BackgroundColor3 = THEME.BgInput
+    track.Text = ""
+    track.AutoButtonColor = false
+    Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+    local initPct = (currentVal - minVal) / math.max(1, (maxVal - minVal))
+    local fill = Instance.new("Frame", track)
+    fill.Size = UDim2.new(initPct, 0, 1, 0)
+    fill.BackgroundColor3 = THEME.Accent
+    fill.BorderSizePixel = 0
+    Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+    local sliding = false
+    local function updateFromInput(inputPosX)
+        local trackWidth = track.AbsoluteSize.X
+        if trackWidth <= 0 then return end
+        local pct = math.clamp((inputPosX - track.AbsolutePosition.X) / trackWidth, 0, 1)
+        currentVal = math.floor(minVal + (maxVal - minVal) * pct + 0.5)
+        fill.Size = UDim2.new(pct, 0, 1, 0)
+        valLbl.Text = tostring(currentVal) .. " " .. (unit or "")
+        if callback then callback(currentVal) end
+    end
+
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            sliding = true
+            updateFromInput(input.Position.X)
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            updateFromInput(input.Position.X)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            sliding = false
+        end
+    end)
+
+    return {
+        Get = function() return currentVal end
+    }
+end
+
+local function addActionButton(parent, title, subtitle, btnLabel, btnColor, callback)
+    local card = Instance.new("Frame", parent)
+    card.Size = UDim2.new(1, 0, 0, 48)
+    card.BackgroundColor3 = THEME.BgCard
+    card.BorderSizePixel = 0
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 9)
+    local stroke = Instance.new("UIStroke", card)
+    stroke.Color = THEME.Border
+    stroke.Thickness = 1
+
+    local titleLbl = Instance.new("TextLabel", card)
+    titleLbl.Position = UDim2.new(0, 12, 0, 7)
+    titleLbl.Size = UDim2.new(1, -105, 0, 18)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Text = title
+    titleLbl.TextColor3 = THEME.TextPrimary
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextSize = 12
+
+    local subLbl = Instance.new("TextLabel", card)
+    subLbl.Position = UDim2.new(0, 12, 0, 25)
+    subLbl.Size = UDim2.new(1, -105, 0, 16)
+    subLbl.BackgroundTransparency = 1
+    subLbl.Text = subtitle
+    subLbl.TextColor3 = THEME.TextMuted
+    subLbl.TextXAlignment = Enum.TextXAlignment.Left
+    subLbl.Font = Enum.Font.Gotham
+    subLbl.TextSize = 10
+
+    local btn = Instance.new("TextButton", card)
+    btn.Position = UDim2.new(1, -88, 0.5, -13)
+    btn.Size = UDim2.new(0, 76, 0, 26)
+    btn.BackgroundColor3 = btnColor or THEME.Accent
+    btn.Text = btnLabel
+    btn.TextColor3 = Color3.new(1, 1, 1)
+    btn.Font = Enum.Font.GothamBlack
+    btn.TextSize = 11
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+    btn.MouseButton1Click:Connect(function()
+        if callback then callback() end
+    end)
+end
+
+-- ==========================================================
+-- PEMBUATAN 4 KATEGORI SIDEBAR (PLAYER, AIM, SETTINGS, INFO)
+-- ==========================================================
+local playerPage, selectPlayerTab = createTab("Player", "👤", 1)
+local aimPage = createTab("Aim", "🎯", 2)
+local settingsPage = createTab("Settings", "⚙️", 3)
+local infoPage = createTab("Info", "ℹ️", 4)
+
+-- ----------------------------------------------------------
+-- 1. KATEGORI: PLAYER (FUNGSIONAL PENUH)
+-- ----------------------------------------------------------
+addSectionHeader(playerPage, "Pergerakan & Kecepatan")
+
+local speedEnabled = false
+local customWalkSpeed = 50
+
+local function applyWalkSpeed()
     local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
     if hum then
-        hum.WalkSpeed = speedOn and 50 or 16
+        hum.WalkSpeed = speedEnabled and customWalkSpeed or 16
     end
-    speedBtn.Text = speedOn and "⚡ Speed Boost: ON (50)" or "⚡ Speed Boost: OFF"
+end
+
+addToggle(playerPage, "Speed Boost (Kecepatan Lari)", "Aktifkan lari cepat di semua map", false, function(state)
+    speedEnabled = state
+    applyWalkSpeed()
+end)
+
+addSlider(playerPage, "Atur Kecepatan Lari", 16, 150, 50, "WS", function(val)
+    customWalkSpeed = val
+    if speedEnabled then
+        applyWalkSpeed()
+    end
 end)
 
 player.CharacterAdded:Connect(function(char)
     local hum = char:WaitForChild("Humanoid", 5)
-    if hum and speedOn then
+    if hum and speedEnabled then
         task.wait(0.1)
-        hum.WalkSpeed = 50
+        hum.WalkSpeed = customWalkSpeed
     end
 end)
 
--- 2. Infinite Jump
-local infJump = false
-local jumpBtn
-jumpBtn = makeBtn("🚀 Infinite Jump: OFF", 68, Color3.fromRGB(30, 165, 85), function()
-    infJump = not infJump
-    jumpBtn.Text = infJump and "🚀 Infinite Jump: ON" or "🚀 Infinite Jump: OFF"
+addSectionHeader(playerPage, "Terbang & Fisika Karakter")
+
+-- Sistem Fly Bebas (WASD + Space + Ctrl/Shift)
+local flyEnabled = false
+local flySpeed = 60
+local flyConn = nil
+local bodyGyro = nil
+local bodyVel = nil
+
+local function stopFlying()
+    flyEnabled = false
+    if flyConn then
+        flyConn:Disconnect()
+        flyConn = nil
+    end
+    if bodyGyro then
+        bodyGyro:Destroy()
+        bodyGyro = nil
+    end
+    if bodyVel then
+        bodyVel:Destroy()
+        bodyVel = nil
+    end
+    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.PlatformStand = false
+    end
+end
+
+local function startFlying()
+    stopFlying()
+    local char = player.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not root or not hum then return end
+
+    flyEnabled = true
+    hum.PlatformStand = true
+
+    bodyGyro = Instance.new("BodyGyro")
+    bodyGyro.P = 9e4
+    bodyGyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+    bodyGyro.CFrame = root.CFrame
+    bodyGyro.Parent = root
+
+    bodyVel = Instance.new("BodyVelocity")
+    bodyVel.Velocity = Vector3.zero
+    bodyVel.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+    bodyVel.Parent = root
+
+    flyConn = RunService.RenderStepped:Connect(function()
+        if not flyEnabled or not root or not root.Parent or not hum or hum.Health <= 0 then
+            stopFlying()
+            return
+        end
+
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+
+        local moveDir = Vector3.zero
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+            moveDir += cam.CFrame.LookVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+            moveDir -= cam.CFrame.LookVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+            moveDir -= cam.CFrame.RightVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+            moveDir += cam.CFrame.RightVector
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+            moveDir += Vector3.new(0, 1, 0)
+        end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+            moveDir -= Vector3.new(0, 1, 0)
+        end
+
+        if moveDir.Magnitude > 0 then
+            moveDir = moveDir.Unit
+        end
+
+        bodyGyro.CFrame = cam.CFrame
+        bodyVel.Velocity = moveDir * flySpeed
+    end)
+end
+
+local flyToggleObj
+flyToggleObj = addToggle(playerPage, "Fly Mode (Terbang)", "Gunakan WASD + Space (Naik) / Ctrl (Turun)", false, function(state)
+    if state then
+        startFlying()
+    else
+        stopFlying()
+    end
+end)
+
+player.CharacterAdded:Connect(function()
+    stopFlying()
+    if flyToggleObj then
+        flyToggleObj.Set(false, true)
+    end
+end)
+
+addSlider(playerPage, "Kecepatan Terbang", 20, 180, 60, "SPD", function(val)
+    flySpeed = val
+end)
+
+local infJumpEnabled = false
+addToggle(playerPage, "Infinite Jump", "Lompat berkali-kali di udara tanpa batas", false, function(state)
+    infJumpEnabled = state
 end)
 
 UserInputService.JumpRequest:Connect(function()
-    if infJump and player.Character then
+    if infJumpEnabled and player.Character then
         local hum = player.Character:FindFirstChildOfClass("Humanoid")
         if hum then
             hum:ChangeState(Enum.HumanoidStateType.Jumping)
@@ -409,53 +932,108 @@ UserInputService.JumpRequest:Connect(function()
     end
 end)
 
--- 3. Noclip
 local noclipConn = nil
-local noclipBtn
-noclipBtn = makeBtn("👻 Noclip (Tembus): OFF", 102, Color3.fromRGB(145, 45, 215), function()
-    if noclipConn then
-        noclipConn:Disconnect()
-        noclipConn = nil
-        noclipBtn.Text = "👻 Noclip (Tembus): OFF"
-    else
-        noclipBtn.Text = "👻 Noclip (Tembus): ON"
-        noclipConn = RunService.Stepped:Connect(function()
-            if player.Character then
-                for _, part in ipairs(player.Character:GetDescendants()) do
-                    if part:IsA("BasePart") and part.CanCollide then
-                        part.CanCollide = false
+addToggle(playerPage, "Noclip (Tembus Objek)", "Menembus tembok dan rintangan map", false, function(state)
+    if state then
+        if not noclipConn then
+            noclipConn = RunService.Stepped:Connect(function()
+                if player.Character then
+                    for _, part in ipairs(player.Character:GetDescendants()) do
+                        if part:IsA("BasePart") and part.CanCollide then
+                            part.CanCollide = false
+                        end
                     end
                 end
-            end
-        end)
+            end)
+        end
+    else
+        if noclipConn then
+            noclipConn:Disconnect()
+            noclipConn = nil
+        end
+        if player.Character then
+            local root = player.Character:FindFirstChild("HumanoidRootPart")
+            if root then root.CanCollide = true end
+        end
     end
 end)
 
--- 4. Reset Karakter
-makeBtn("🔄 Reset Karakter", 136, Color3.fromRGB(205, 55, 60), function()
+addActionButton(playerPage, "Reset Karakter", "Respawn instan jika karakter tersangkut", "RESPAWN", THEME.Danger, function()
+    stopFlying()
+    if flyToggleObj then flyToggleObj.Set(false, true) end
     local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
     if hum then hum.Health = 0 end
 end)
 
--- 5. Executor Bar
-local codeBox = Instance.new("TextBox", panel)
-codeBox.Position = UDim2.new(0.05, 0, 0, 172)
-codeBox.Size = UDim2.new(0.62, 0, 0, 28)
-codeBox.BackgroundColor3 = Color3.fromRGB(28, 30, 38)
-codeBox.PlaceholderText = "Tempel loadstring / kode..."
+-- ----------------------------------------------------------
+-- 2. KATEGORI: AIM (FORMALITAS / PLACEHOLDER TAMPILAN SAJA)
+-- ----------------------------------------------------------
+addSectionHeader(aimPage, "Modul Tempur (Mode Formalitas)")
+addInfoBanner(aimPage, "ℹ️ Kategori ini hanya tampilan formalitas (tidak memiliki kode fungsi tempur) karena proyek game perang belum dibuat.", THEME.AccentDark)
+
+addToggle(aimPage, "Aim Assist (Formalitas)", "Placeholder UI — Belum dihubungkan ke sistem senjata", false, nil)
+addToggle(aimPage, "FOV Indicator (Formalitas)", "Placeholder UI — Pratinjau lingkaran bidik", false, nil)
+addToggle(aimPage, "Team Check (Formalitas)", "Placeholder UI — Filter rekan satu tim", true, nil)
+addSlider(aimPage, "Aim Smoothness (Formalitas)", 1, 10, 5, "LVL", nil)
+
+-- ----------------------------------------------------------
+-- 3. KATEGORI: SETTINGS (PENGATURAN & EXECUTOR)
+-- ----------------------------------------------------------
+addSectionHeader(settingsPage, "Utilitas Sistem")
+
+local antiAfkEnabled = false
+addToggle(settingsPage, "Anti-AFK Protection", "Mencegah kick otomatis saat diam lebih dari 20 menit", false, function(state)
+    antiAfkEnabled = state
+end)
+
+player.Idled:Connect(function()
+    if antiAfkEnabled then
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end)
+    end
+end)
+
+addSectionHeader(settingsPage, "Custom Loadstring Executor")
+
+local execCard = Instance.new("Frame", settingsPage)
+execCard.Size = UDim2.new(1, 0, 0, 74)
+execCard.BackgroundColor3 = THEME.BgCard
+execCard.BorderSizePixel = 0
+Instance.new("UICorner", execCard).CornerRadius = UDim.new(0, 9)
+local execStroke = Instance.new("UIStroke", execCard)
+execStroke.Color = THEME.Border
+execStroke.Thickness = 1
+
+local execLbl = Instance.new("TextLabel", execCard)
+execLbl.Position = UDim2.new(0, 12, 0, 7)
+execLbl.Size = UDim2.new(1, -24, 0, 16)
+execLbl.BackgroundTransparency = 1
+execLbl.Text = "Jalankan Skrip Eksternal (loadstring)"
+execLbl.TextColor3 = THEME.TextPrimary
+execLbl.TextXAlignment = Enum.TextXAlignment.Left
+execLbl.Font = Enum.Font.GothamBold
+execLbl.TextSize = 11
+
+local codeBox = Instance.new("TextBox", execCard)
+codeBox.Position = UDim2.new(0, 12, 0, 30)
+codeBox.Size = UDim2.new(1, -96, 0, 32)
+codeBox.BackgroundColor3 = THEME.BgInput
+codeBox.PlaceholderText = "Tempel loadstring / kode Lua..."
 codeBox.Text = ""
-codeBox.TextColor3 = Color3.new(1, 1, 1)
+codeBox.TextColor3 = THEME.TextPrimary
 codeBox.Font = Enum.Font.Code
 codeBox.TextSize = 11
 codeBox.ClearTextOnFocus = false
 Instance.new("UICorner", codeBox).CornerRadius = UDim.new(0, 6)
 
-local runBtn = Instance.new("TextButton", panel)
-runBtn.Position = UDim2.new(0.7, 0, 0, 172)
-runBtn.Size = UDim2.new(0.25, 0, 0, 28)
-runBtn.BackgroundColor3 = Color3.fromRGB(0, 210, 240)
+local runBtn = Instance.new("TextButton", execCard)
+runBtn.Position = UDim2.new(1, -76, 0, 30)
+runBtn.Size = UDim2.new(0, 64, 0, 32)
+runBtn.BackgroundColor3 = THEME.Accent
 runBtn.Text = "RUN"
-runBtn.TextColor3 = Color3.fromRGB(10, 12, 16)
+runBtn.TextColor3 = Color3.fromRGB(10, 14, 20)
 runBtn.Font = Enum.Font.GothamBlack
 runBtn.TextSize = 12
 Instance.new("UICorner", runBtn).CornerRadius = UDim.new(0, 6)
@@ -463,10 +1041,7 @@ Instance.new("UICorner", runBtn).CornerRadius = UDim.new(0, 6)
 runBtn.MouseButton1Click:Connect(function()
     if codeBox.Text ~= "" then
         local loader = loadstring or load
-        if not loader then
-            warn("[Papma Keuh] Lingkungan ini tidak mendukung loadstring.")
-            return
-        end
+        if not loader then return end
         local fn, compileErr = loader(codeBox.Text)
         if fn then
             task.spawn(function()
@@ -481,11 +1056,23 @@ runBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-local footerLbl = Instance.new("TextLabel", panel)
-footerLbl.Position = UDim2.new(0.05, 0, 0, 210)
-footerLbl.Size = UDim2.new(0.9, 0, 0, 24)
-footerLbl.BackgroundTransparency = 1
-footerLbl.Text = "Papma Keuh • [RightShift] Hide/Show"
-footerLbl.TextColor3 = Color3.fromRGB(130, 145, 160)
-footerLbl.Font = Enum.Font.Gotham
-footerLbl.TextSize = 10
+addActionButton(settingsPage, "Tutup Permanen (Unload GUI)", "Matikan semua fitur dan hapus panel dari layar", "UNLOAD", THEME.Danger, function()
+    speedEnabled = false
+    applyWalkSpeed()
+    stopFlying()
+    if noclipConn then noclipConn:Disconnect() end
+    screenGui:Destroy()
+end)
+
+-- ----------------------------------------------------------
+-- 4. KATEGORI: INFO (INFORMASI DEVELOPER & AKUN)
+-- ----------------------------------------------------------
+addSectionHeader(infoPage, "Tentang Sistem")
+addInfoBanner(infoPage, "⚡ Papma Keuh v2.0 — Modern Universal Suite\nCreated & Owned by: Collaps", THEME.Accent)
+
+addSectionHeader(infoPage, "Detail Sesi & Pengguna")
+addInfoBanner(infoPage, string.format("Pengguna Aktif: %s (@%s)\nUser ID: %d", player.DisplayName, player.Name, player.UserId), THEME.Border)
+addInfoBanner(infoPage, string.format("Place ID: %d\nPintasan Keyboard: Tekan [RightShift] untuk Hide / Show", game.PlaceId), THEME.Border)
+
+-- Buka tab Player secara default saat pertama kali dimuat
+selectPlayerTab()
