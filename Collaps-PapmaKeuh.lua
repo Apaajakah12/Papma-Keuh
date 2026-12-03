@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v2.3 — MINIMALIST UNIVERSAL SUITE
+    PAPMA KEUH v2.4 — STEALTH MINIMALIST UNIVERSAL SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -13,6 +13,23 @@ local VirtualUser = game:GetService("VirtualUser")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
+
+-- ==========================================================
+-- PROTEKSI ANTI CLIENT-KICK (JIKA DIDUKUNG EXECUTOR)
+-- ==========================================================
+pcall(function()
+    if hookmetamethod and getnamecallmethod then
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            local method = getnamecallmethod()
+            if self == player and (method == "Kick" or method == "kick") then
+                warn("[Papma Keuh] Client-Kick dari anti-cheat lokal berhasil diblokir.")
+                return nil
+            end
+            return oldNamecall(self, ...)
+        end)
+    end
+end)
 
 -- ==========================================================
 -- KONFIGURASI KEAMANAN (PASSWORD: COLLAPS2026)
@@ -41,7 +58,6 @@ screenGui.IgnoreGuiInset = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
--- Penyimpanan seluruh koneksi event agar bersih total saat skrip ditutup
 local activeConnections = {}
 local function trackConnection(conn)
     table.insert(activeConnections, conn)
@@ -57,7 +73,6 @@ local function cleanupAllConnections()
     table.clear(activeConnections)
 end
 
--- Palet Warna Minimalis Dark Slate
 local THEME = {
     BgMain      = Color3.fromRGB(12, 14, 19),
     BgSidebar   = Color3.fromRGB(16, 19, 26),
@@ -111,7 +126,7 @@ local function enableSmoothDrag(frame, dragHandle)
 end
 
 -- ==========================================================
--- TAHAP 1: PASSWORD GATE (MINIMALIST)
+-- TAHAP 1: PASSWORD GATE
 -- ==========================================================
 local function awaitPasswordValidation()
     local authPassed = false
@@ -261,7 +276,7 @@ if not awaitPasswordValidation() then
 end
 
 -- ==========================================================
--- TAHAP 2: LOADING GUI SIMPEL & MINIMALIS
+-- TAHAP 2: LOADING GUI MINIMALIS
 -- ==========================================================
 local loaderFrame = Instance.new("Frame", screenGui)
 loaderFrame.Size = UDim2.new(0, 260, 0, 86)
@@ -324,8 +339,8 @@ barFill.BorderSizePixel = 0
 Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 local steps = {
-    { pct = 0.45, text = "Menyiapkan UI minimalis...", waitTime = 0.22 },
-    { pct = 0.85, text = "Mengaktifkan pintasan...", waitTime = 0.24 },
+    { pct = 0.45, text = "Mengaktifkan Stealth Fly...", waitTime = 0.22 },
+    { pct = 0.85, text = "Menyiapkan UI minimalis...", waitTime = 0.24 },
     { pct = 1.00, text = "Siap digunakan!", waitTime = 0.20 },
 }
 
@@ -338,7 +353,6 @@ for _, step in ipairs(steps) do
     task.wait(step.waitTime + 0.03)
 end
 
--- Animasi keluar loading bar
 TweenService:Create(loaderScale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
     Scale = 0.90
 }):Play()
@@ -355,7 +369,7 @@ task.wait(0.19)
 loaderFrame:Destroy()
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.3)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.4)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -374,7 +388,7 @@ enableSmoothDrag(floatingBtn)
 
 local mainFrame = Instance.new("Frame", screenGui)
 mainFrame.Size = UDim2.new(0, 430, 0, 285)
-mainFrame.Position = UDim2.new(0.5, -215, 0.5, -126) -- Mulai 16px lebih ke bawah untuk animasi naik
+mainFrame.Position = UDim2.new(0.5, -215, 0.5, -126)
 mainFrame.BackgroundColor3 = THEME.BgMain
 mainFrame.BorderSizePixel = 0
 mainFrame.ClipsDescendants = true
@@ -384,7 +398,6 @@ local mainStroke = Instance.new("UIStroke", mainFrame)
 mainStroke.Color = THEME.Border
 mainStroke.Thickness = 1
 
--- Animasi Masuk Minimalis saat Menu Muncul Setelah Password
 local mainScale = Instance.new("UIScale", mainFrame)
 mainScale.Scale = 0.90
 
@@ -395,7 +408,6 @@ TweenService:Create(mainFrame, TweenInfo.new(0.30, Enum.EasingStyle.Quint, Enum.
     Position = UDim2.new(0.5, -215, 0.5, -142)
 }):Play()
 
--- Header Atas Minimalis (34px)
 local headerBar = Instance.new("Frame", mainFrame)
 headerBar.Size = UDim2.new(1, 0, 0, 34)
 headerBar.BackgroundColor3 = THEME.BgSidebar
@@ -431,7 +443,6 @@ local badgeStroke = Instance.new("UIStroke", versionBadge)
 badgeStroke.Color = THEME.AccentDark
 badgeStroke.Thickness = 0.8
 
--- Tombol Minimize (-)
 local minBtn = Instance.new("TextButton", headerBar)
 minBtn.Position = UDim2.new(1, -54, 0.5, -10)
 minBtn.Size = UDim2.new(0, 20, 0, 20)
@@ -442,7 +453,6 @@ minBtn.Font = Enum.Font.GothamBlack
 minBtn.TextSize = 11
 Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 5)
 
--- Tombol Close (X)
 local closeMainBtn = Instance.new("TextButton", headerBar)
 closeMainBtn.Position = UDim2.new(1, -28, 0.5, -10)
 closeMainBtn.Size = UDim2.new(0, 20, 0, 20)
@@ -477,7 +487,6 @@ floatingBtn.MouseButton1Click:Connect(function()
     toggleMainVisibility(true)
 end)
 
--- Sidebar Kiri Minimalis (108px)
 local sidebar = Instance.new("Frame", mainFrame)
 sidebar.Position = UDim2.new(0, 0, 0, 34)
 sidebar.Size = UDim2.new(0, 108, 1, -34)
@@ -503,19 +512,18 @@ local sideFooter = Instance.new("TextLabel", sidebar)
 sideFooter.Position = UDim2.new(0, 8, 1, -34)
 sideFooter.Size = UDim2.new(1, -16, 0, 28)
 sideFooter.BackgroundTransparency = 1
-sideFooter.Text = "[RShift] Hide/Show\n[F] Toggle Fly"
+sideFooter.Text = "[RShift] Hide/Show\n[F] Stealth Fly"
 sideFooter.TextColor3 = THEME.TextMuted
 sideFooter.Font = Enum.Font.Gotham
 sideFooter.TextSize = 8.5
 
--- Area Konten Kanan
 local contentHolder = Instance.new("Frame", mainFrame)
 contentHolder.Position = UDim2.new(0, 108, 0, 34)
 contentHolder.Size = UDim2.new(1, -108, 1, -34)
 contentHolder.BackgroundTransparency = 1
 
 -- ==========================================================
--- UI COMPONENT BUILDERS (COMPACT & MINIMALIST)
+-- UI COMPONENT BUILDERS
 -- ==========================================================
 local tabs = {}
 local activeTabName = nil
@@ -837,7 +845,7 @@ local function addActionButton(parent, title, subtitle, btnLabel, btnColor, call
 end
 
 -- ==========================================================
--- PEMBUATAN 4 KATEGORI SIDEBAR (PLAYER, AIM, SETTINGS, INFO)
+-- PEMBUATAN 4 KATEGORI SIDEBAR
 -- ==========================================================
 local playerPage, selectPlayerTab = createTab("Player", "👤", 1)
 local aimPage = createTab("Aim", "🎯", 2)
@@ -845,7 +853,7 @@ local settingsPage = createTab("Settings", "⚙️", 3)
 local infoPage = createTab("Info", "ℹ️", 4)
 
 -- ----------------------------------------------------------
--- 1. KATEGORI: PLAYER (FUNGSIONAL PENUH + UNIVERSAL SPEED & FLY)
+-- 1. KATEGORI: PLAYER (UNIVERSAL SPEED & STEALTH FLY)
 -- ----------------------------------------------------------
 addSectionHeader(playerPage, "Kecepatan & Gerak")
 
@@ -899,12 +907,11 @@ addSlider(playerPage, "Kecepatan Lari", 16, 150, 50, "WS", function(val)
     end
 end)
 
-addSectionHeader(playerPage, "Terbang & Fisika")
+addSectionHeader(playerPage, "Stealth Fly & Fisika")
 
+-- STEALTH FLY: Tanpa BodyVelocity, tanpa BodyGyro, dan tanpa PlatformStand
 local flySpeed = 60
 local flyConn = nil
-local bodyGyro = nil
-local bodyVel = nil
 local flyToggleObj = nil
 
 local function stopFlying()
@@ -913,20 +920,8 @@ local function stopFlying()
         flyConn:Disconnect()
         flyConn = nil
     end
-    if bodyGyro then
-        bodyGyro:Destroy()
-        bodyGyro = nil
-    end
-    if bodyVel then
-        bodyVel:Destroy()
-        bodyVel = nil
-    end
     local char = player.Character
     if char then
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if hum then
-            hum.PlatformStand = false
-        end
         local root = char:FindFirstChild("HumanoidRootPart")
         if root then
             root.AssemblyLinearVelocity = Vector3.zero
@@ -942,20 +937,8 @@ local function startFlying()
     if not root or not hum or hum.Health <= 0 then return end
 
     flyEnabled = true
-    hum.PlatformStand = true
 
-    bodyGyro = Instance.new("BodyGyro")
-    bodyGyro.P = 9e4
-    bodyGyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-    bodyGyro.CFrame = root.CFrame
-    bodyGyro.Parent = root
-
-    bodyVel = Instance.new("BodyVelocity")
-    bodyVel.Velocity = Vector3.zero
-    bodyVel.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-    bodyVel.Parent = root
-
-    flyConn = RunService.RenderStepped:Connect(function()
+    flyConn = RunService.RenderStepped:Connect(function(dt)
         if not flyEnabled or not root or not root.Parent or not hum or hum.Health <= 0 then
             stopFlying()
             if flyToggleObj then flyToggleObj.Set(false, true) end
@@ -989,8 +972,17 @@ local function startFlying()
             moveDir = moveDir.Unit
         end
 
-        bodyGyro.CFrame = cam.CFrame
-        bodyVel.Velocity = moveDir * flySpeed
+        local nextPos = root.Position + (moveDir * flySpeed * dt)
+        local flatLook = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+        if flatLook.Magnitude < 0.001 then
+            flatLook = root.CFrame.LookVector
+        else
+            flatLook = flatLook.Unit
+        end
+
+        root.CFrame = CFrame.lookAt(nextPos, nextPos + flatLook)
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
     end)
 end
 
@@ -1004,7 +996,7 @@ local function toggleFlyMode()
     end
 end
 
-flyToggleObj = addToggle(playerPage, "Fly Mode [F]", "WASD gerak • Space naik • Ctrl turun", false, function(state)
+flyToggleObj = addToggle(playerPage, "Stealth Fly [F]", "Tanpa BodyMover & PlatformStand • WASD/Space/Ctrl", false, function(state)
     if state then
         startFlying()
         if not flyEnabled and flyToggleObj then
@@ -1086,7 +1078,6 @@ addActionButton(playerPage, "Reset Karakter", "Respawn instan jika tersangkut", 
     if hum then hum.Health = 0 end
 end)
 
--- Pintasan Keyboard Global ([RightShift] & [F])
 trackConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     if UserInputService:GetFocusedTextBox() ~= nil then return end
@@ -1099,7 +1090,7 @@ trackConnection(UserInputService.InputBegan:Connect(function(input, gameProcesse
 end))
 
 -- ----------------------------------------------------------
--- 2. KATEGORI: AIM (FORMALITAS / PLACEHOLDER TAMPILAN SAJA)
+-- 2. KATEGORI: AIM (FORMALITAS)
 -- ----------------------------------------------------------
 addSectionHeader(aimPage, "Modul Tempur (Formalitas)")
 addInfoBanner(aimPage, "Tampilan formalitas saja (tanpa kode fungsi tempur).", THEME.AccentDark)
@@ -1110,7 +1101,7 @@ addToggle(aimPage, "Team Check", "Placeholder UI — Non-aktif", true, nil)
 addSlider(aimPage, "Smoothness", 1, 10, 5, "LVL", nil)
 
 -- ----------------------------------------------------------
--- 3. KATEGORI: SETTINGS (PENGATURAN, EXECUTOR & SHUTDOWN)
+-- 3. KATEGORI: SETTINGS
 -- ----------------------------------------------------------
 addSectionHeader(settingsPage, "Utilitas Sistem")
 
@@ -1189,7 +1180,6 @@ runBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- Fungsi Pembersihan Menyeluruh Saat Skrip Ditutup
 local function shutdownAndCleanup()
     speedEnabled = false
     infJumpEnabled = false
@@ -1314,16 +1304,15 @@ end)
 addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI", "UNLOAD", THEME.Danger, openConfirmDialog)
 
 -- ----------------------------------------------------------
--- 4. KATEGORI: INFO (INFORMASI DEVELOPER & AKUN)
+-- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v2.3 • Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v2.4 • Stealth Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Pintasan")
-addInfoBanner(infoPage, "[F] Toggle Fly • [RShift] Hide/Show • [X] Matikan Skrip", THEME.Border)
+addInfoBanner(infoPage, "[F] Stealth Fly • [RShift] Hide/Show • [X] Matikan Skrip", THEME.Border)
 
 addSectionHeader(infoPage, "Sesi Aktif")
 addInfoBanner(infoPage, string.format("@%s (ID: %d) • Place: %d", player.Name, player.UserId, game.PlaceId), THEME.Border)
 
--- Buka tab Player secara default saat pertama kali dimuat
 selectPlayerTab()
