@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v2.7 — ZERO-JITTER BYPASS & MINIMALIST SUITE
+    PAPMA KEUH v2.8 — STABLE ZERO-JITTER & MINIMALIST SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -13,22 +13,6 @@ local VirtualUser = game:GetService("VirtualUser")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-
--- ==========================================================
--- PROTEKSI ANTI CLIENT-KICK (JIKA DIDUKUNG EXECUTOR)
--- ==========================================================
-pcall(function()
-    if hookmetamethod and getnamecallmethod then
-        local oldNamecall
-        oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            local method = getnamecallmethod()
-            if self == player and (method == "Kick" or method == "kick") then
-                return nil
-            end
-            return oldNamecall(self, ...)
-        end)
-    end
-end)
 
 -- ==========================================================
 -- KONFIGURASI KEAMANAN (PASSWORD: COLLAPS2026)
@@ -125,10 +109,11 @@ local function enableSmoothDrag(frame, dragHandle)
 end
 
 -- ==========================================================
--- TAHAP 1: PASSWORD GATE
+-- TAHAP 1: PASSWORD GATE (BEBAS RACE CONDITION)
 -- ==========================================================
 local function awaitPasswordValidation()
     local authPassed = false
+    local closedManually = false
     local attempts = 0
     local validPass = getValidPassword()
 
@@ -141,9 +126,11 @@ local function awaitPasswordValidation()
 
     local authScale = Instance.new("UIScale", authFrame)
     authScale.Scale = 0.94
-    TweenService:Create(authScale, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-        Scale = 1
-    }):Play()
+    pcall(function()
+        TweenService:Create(authScale, TweenInfo.new(0.20, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Scale = 1
+        }):Play()
+    end)
 
     local authStroke = Instance.new("UIStroke", authFrame)
     authStroke.Color = THEME.Accent
@@ -216,15 +203,13 @@ local function awaitPasswordValidation()
     verifyBtn.TextSize = 10.5
     Instance.new("UICorner", verifyBtn).CornerRadius = UDim.new(0, 7)
 
-    local closedManually = false
     closeBtn.MouseButton1Click:Connect(function()
         closedManually = true
-        cleanupAllConnections()
-        screenGui:Destroy()
     end)
 
+    local checking = false
     local function checkPassword()
-        if closedManually or authPassed then return end
+        if closedManually or authPassed or checking then return end
         local inputPass = passBox.Text:match("^%s*(.-)%s*$")
         if inputPass == "" then
             infoLbl.Text = "Password tidak boleh kosong!"
@@ -232,27 +217,29 @@ local function awaitPasswordValidation()
         end
 
         if inputPass == validPass then
-            authPassed = true
+            checking = true
+            verifyBtn.Active = false
             infoLbl.TextColor3 = THEME.Success
             infoLbl.Text = "Akses diterima..."
             boxStroke.Color = THEME.Success
-            TweenService:Create(authScale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-                Scale = 0.90
-            }):Play()
-            task.wait(0.22)
-            authFrame:Destroy()
+            pcall(function()
+                TweenService:Create(authScale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+                    Scale = 0.90
+                }):Play()
+            end)
+            task.wait(0.16)
+            authPassed = true
         else
             attempts += 1
             passBox.Text = ""
             boxStroke.Color = THEME.Danger
             if attempts >= MAX_ATTEMPTS then
+                checking = true
                 infoLbl.Text = "Terlalu banyak percobaan salah!"
                 verifyBtn.Active = false
                 verifyBtn.BackgroundColor3 = THEME.SwitchOff
-                task.wait(0.9)
+                task.wait(0.8)
                 closedManually = true
-                cleanupAllConnections()
-                screenGui:Destroy()
             else
                 infoLbl.Text = string.format("Password salah! Sisa: %d", MAX_ATTEMPTS - attempts)
             end
@@ -267,7 +254,21 @@ local function awaitPasswordValidation()
     while not authPassed and not closedManually do
         task.wait(0.05)
     end
-    return authPassed
+
+    -- Pastikan authFrame selalu dihancurkan oleh thread utama sebelum lanjut
+    if authFrame and authFrame.Parent then
+        authFrame:Destroy()
+    end
+
+    if closedManually then
+        cleanupAllConnections()
+        if screenGui and screenGui.Parent then
+            screenGui:Destroy()
+        end
+        return false
+    end
+
+    return true
 end
 
 if not awaitPasswordValidation() then
@@ -275,7 +276,7 @@ if not awaitPasswordValidation() then
 end
 
 -- ==========================================================
--- TAHAP 2: LOADING GUI MINIMALIS
+-- TAHAP 2: LOADING GUI MINIMALIS (ANTI-STUCK)
 -- ==========================================================
 local loaderFrame = Instance.new("Frame", screenGui)
 loaderFrame.Size = UDim2.new(0, 260, 0, 86)
@@ -286,9 +287,11 @@ Instance.new("UICorner", loaderFrame).CornerRadius = UDim.new(0, 10)
 
 local loaderScale = Instance.new("UIScale", loaderFrame)
 loaderScale.Scale = 0.92
-TweenService:Create(loaderScale, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-    Scale = 1
-}):Play()
+pcall(function()
+    TweenService:Create(loaderScale, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Scale = 1
+    }):Play()
+end)
 
 local loaderStroke = Instance.new("UIStroke", loaderFrame)
 loaderStroke.Color = THEME.Accent
@@ -338,37 +341,34 @@ barFill.BorderSizePixel = 0
 Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
 
 local steps = {
-    { pct = 0.45, text = "Mengunci Zero-Jitter Stabilizer...", waitTime = 0.22 },
-    { pct = 0.85, text = "Menyiapkan UI minimalis...", waitTime = 0.24 },
-    { pct = 1.00, text = "Siap digunakan!", waitTime = 0.20 },
+    { pct = 0.45, text = "Mengunci Zero-Jitter Stabilizer...", waitTime = 0.18 },
+    { pct = 0.85, text = "Menyiapkan UI minimalis...", waitTime = 0.18 },
+    { pct = 1.00, text = "Siap digunakan!", waitTime = 0.16 },
 }
 
 for _, step in ipairs(steps) do
     subLbl.Text = step.text
     statusLbl.Text = tostring(math.floor(step.pct * 100)) .. "%"
-    TweenService:Create(barFill, TweenInfo.new(step.waitTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Size = UDim2.new(step.pct, 0, 1, 0)
-    }):Play()
-    task.wait(step.waitTime + 0.03)
+    pcall(function()
+        TweenService:Create(barFill, TweenInfo.new(step.waitTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Size = UDim2.new(step.pct, 0, 1, 0)
+        }):Play()
+    end)
+    task.wait(step.waitTime + 0.02)
 end
 
-TweenService:Create(loaderScale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-    Scale = 0.90
-}):Play()
-TweenService:Create(loaderFrame, TweenInfo.new(0.18), { BackgroundTransparency = 1 }):Play()
-TweenService:Create(loaderStroke, TweenInfo.new(0.18), { Transparency = 1 }):Play()
-for _, obj in ipairs(loaderFrame:GetDescendants()) do
-    if obj:IsA("TextLabel") then
-        TweenService:Create(obj, TweenInfo.new(0.18), { TextTransparency = 1 }):Play()
-    elseif obj:IsA("Frame") then
-        TweenService:Create(obj, TweenInfo.new(0.18), { BackgroundTransparency = 1 }):Play()
-    end
+pcall(function()
+    TweenService:Create(loaderScale, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+        Scale = 0.90
+    }):Play()
+end)
+task.wait(0.15)
+if loaderFrame and loaderFrame.Parent then
+    loaderFrame:Destroy()
 end
-task.wait(0.19)
-loaderFrame:Destroy()
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.7)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v2.8)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -400,12 +400,14 @@ mainStroke.Thickness = 1
 local mainScale = Instance.new("UIScale", mainFrame)
 mainScale.Scale = 0.90
 
-TweenService:Create(mainScale, TweenInfo.new(0.30, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-    Scale = 1
-}):Play()
-TweenService:Create(mainFrame, TweenInfo.new(0.30, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-    Position = UDim2.new(0.5, -215, 0.5, -142)
-}):Play()
+pcall(function()
+    TweenService:Create(mainScale, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Scale = 1
+    }):Play()
+    TweenService:Create(mainFrame, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = UDim2.new(0.5, -215, 0.5, -142)
+    }):Play()
+end)
 
 local headerBar = Instance.new("Frame", mainFrame)
 headerBar.Size = UDim2.new(1, 0, 0, 34)
@@ -472,9 +474,11 @@ local function toggleMainVisibility(show)
     floatingBtn.Visible = not show
     if show then
         mainScale.Scale = 0.94
-        TweenService:Create(mainScale, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-            Scale = 1
-        }):Play()
+        pcall(function()
+            TweenService:Create(mainScale, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Scale = 1
+            }):Play()
+        end)
     end
 end
 
@@ -588,15 +592,17 @@ local function createTab(name, icon, order)
         for tName, tData in pairs(tabs) do
             local isSelected = (tName == name)
             tData.page.Visible = isSelected
-            TweenService:Create(tData.btn, TweenInfo.new(0.16), {
-                BackgroundTransparency = isSelected and 0 or 1
-            }):Play()
-            TweenService:Create(tData.indicator, TweenInfo.new(0.16), {
-                BackgroundTransparency = isSelected and 0 or 1
-            }):Play()
-            TweenService:Create(tData.lbl, TweenInfo.new(0.16), {
-                TextColor3 = isSelected and THEME.TextPrimary or THEME.TextMuted
-            }):Play()
+            pcall(function()
+                TweenService:Create(tData.btn, TweenInfo.new(0.16), {
+                    BackgroundTransparency = isSelected and 0 or 1
+                }):Play()
+                TweenService:Create(tData.indicator, TweenInfo.new(0.16), {
+                    BackgroundTransparency = isSelected and 0 or 1
+                }):Play()
+                TweenService:Create(tData.lbl, TweenInfo.new(0.16), {
+                    TextColor3 = isSelected and THEME.TextPrimary or THEME.TextMuted
+                }):Play()
+            end)
         end
     end
 
@@ -688,12 +694,14 @@ local function addToggle(parent, title, subtitle, defaultState, callback)
 
     local function setState(newState, silent)
         state = newState
-        TweenService:Create(switchBg, TweenInfo.new(0.16, Enum.EasingStyle.Quad), {
-            BackgroundColor3 = state and THEME.Accent or THEME.SwitchOff
-        }):Play()
-        TweenService:Create(knob, TweenInfo.new(0.16, Enum.EasingStyle.Quad), {
-            Position = state and UDim2.new(1, -15, 0.5, -6.5) or UDim2.new(0, 2, 0.5, -6.5)
-        }):Play()
+        pcall(function()
+            TweenService:Create(switchBg, TweenInfo.new(0.16, Enum.EasingStyle.Quad), {
+                BackgroundColor3 = state and THEME.Accent or THEME.SwitchOff
+            }):Play()
+            TweenService:Create(knob, TweenInfo.new(0.16, Enum.EasingStyle.Quad), {
+                Position = state and UDim2.new(1, -15, 0.5, -6.5) or UDim2.new(0, 2, 0.5, -6.5)
+            }):Play()
+        end)
         if not silent and callback then
             callback(state)
         end
@@ -944,6 +952,7 @@ local function stopFlying()
     if char then
         local hum = char:FindFirstChildOfClass("Humanoid")
         if hum then
+            hum.AutoRotate = true
             hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
             hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
             hum:ChangeState(Enum.HumanoidStateType.GettingUp)
@@ -970,7 +979,7 @@ local function startFlying()
     local initLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
     flyLook = (initLook.Magnitude > 0.001) and initLook.Unit or Vector3.new(0, 0, -1)
 
-    -- Gunakan Climbing state agar postur tetap tegak & tidak ditarik gravitasi Humanoid
+    hum.AutoRotate = false
     hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
     hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
     hum:ChangeState(Enum.HumanoidStateType.Climbing)
@@ -1277,6 +1286,7 @@ local function shutdownAndCleanup()
         if hum then
             hum.WalkSpeed = 16
             hum.PlatformStand = false
+            hum.AutoRotate = true
             hum:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
             hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
         end
@@ -1372,9 +1382,11 @@ Instance.new("UICorner", confirmCloseBtn).CornerRadius = UDim.new(0, 6)
 local function openConfirmDialog()
     confirmBackdrop.Visible = true
     modalScale.Scale = 0.92
-    TweenService:Create(modalScale, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-        Scale = 1
-    }):Play()
+    pcall(function()
+        TweenService:Create(modalScale, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Scale = 1
+        }):Play()
+    end)
 end
 
 closeMainBtn.MouseButton1Click:Connect(openConfirmDialog)
@@ -1393,7 +1405,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v2.7 • Zero-Jitter Bypass & Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v2.8 • Stable Zero-Jitter & Minimalist Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Pintasan")
 addInfoBanner(infoPage, "[F] Stealth Fly • [RShift] Hide/Show • [X] Matikan Skrip", THEME.Border)
