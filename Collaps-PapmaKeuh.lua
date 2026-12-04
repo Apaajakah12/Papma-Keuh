@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v3.5 — CS ANTI-ROLLBACK & SMART NOCLIP SUITE
+    PAPMA KEUH v3.6 — MULTI-GAME PROFILE & BODY-OUTLINE ESP
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -33,11 +33,12 @@ end
 -- DATABASE PROFIL GAME TERDAFTAR
 -- ==========================================================
 local GAME_PROFILES = {
+    -- 1. PROFIL: CRIMINAL SIMULATOR (DIPERTAHANKAN UTUH v3.5)
     {
         Name = "Criminal Simulator",
         PlaceIds = { 83048653078891 },
         GameId = 10769851460,
-        IncludeBasic = false, -- Khusus modul Criminal Simulator
+        IncludeBasic = false,
         BuildCustomFeatures = function(ctx)
             local csSpeedEnabled = false
             local csTargetSpeed = 25
@@ -65,7 +66,6 @@ local GAME_PROFILES = {
             local csRayParams = RaycastParams.new()
             csRayParams.FilterType = Enum.RaycastFilterType.Exclude
 
-            -- Kembalikan semua part map yang sempat dinonaktifkan collision-nya
             local function csRestoreWorldParts()
                 for part, wasCollidable in pairs(csModifiedWorldParts) do
                     if part and part.Parent and part:IsA("BasePart") then
@@ -187,13 +187,11 @@ local GAME_PROFILES = {
                         moveDir -= Vector3.new(0, 1, 0)
                     end
 
-                    -- Kunci kecepatan maksimal di 26.5 agar tidak memicu rolling-window rollback server
                     local safeFlySpd = csAntiSpike and math.min(csFlySpeed, 26.5) or csFlySpeed
                     if csLinearVel then
                         if moveDir.Magnitude > 0 then
                             csLinearVel.VectorVelocity = moveDir.Unit * safeFlySpd
                         else
-                            -- Mikro-gravitasi sangat kecil agar status fisika tetap aktif tanpa turun drastis
                             csLinearVel.VectorVelocity = Vector3.new(0, -0.05, 0)
                         end
                     end
@@ -215,30 +213,22 @@ local GAME_PROFILES = {
                 end
             end
 
-            -- Pencari Jalur Terbuka (Line-of-Sight) untuk melewati dinding tanpa menembus raycast server
             local function trySmartLineOfSightSlip(char, root, moveUnitDir)
                 csRayParams.FilterDescendantsInstances = { char }
                 local origin = root.Position
 
-                -- Cek apakah ada halangan padat tepat di depan (jarak 3.2 studs)
                 local frontHit = workspace:Raycast(origin, moveUnitDir * 3.2, csRayParams)
                 if not frontHit or not frontHit.Instance then return false end
-
-                -- Hindari menembus lantai dasar
                 if frontHit.Normal.Y > 0.75 then return false end
 
-                -- STRATEGI A: Celah Samping Kiri / Kanan (Open Line-of-Sight Detour)
                 local rightVec = Vector3.new(-moveUnitDir.Z, 0, moveUnitDir.X)
                 for _, sideSign in ipairs({ 1, -1 }) do
                     for dist = 3, 9, 2 do
                         local sidePoint = origin + (rightVec * (dist * sideSign))
-                        -- Pastikan jalur ke samping bebas hambatan
                         local sideCheck = workspace:Raycast(origin, sidePoint - origin, csRayParams)
                         if not sideCheck then
                             local forwardPoint = sidePoint + (moveUnitDir * 5.5)
-                            -- Pastikan jalur maju dari titik samping juga bebas hambatan
                             local fwdCheck = workspace:Raycast(sidePoint, forwardPoint - sidePoint, csRayParams)
-                            -- Pastikan ada lantai pijakan di titik tujuan
                             local floorCheck = workspace:Raycast(forwardPoint + Vector3.new(0, 2, 0), Vector3.new(0, -8, 0), csRayParams)
                             if not fwdCheck and floorCheck then
                                 root.AssemblyLinearVelocity = Vector3.zero
@@ -249,7 +239,6 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- STRATEGI B: Celah Atas / Melampaui Dinding Rendah (Vault Over tanpa menembus inti part)
                 for height = 5, 14, 3 do
                     local topPoint = origin + Vector3.new(0, height, 0)
                     local upCheck = workspace:Raycast(origin, Vector3.new(0, height, 0), csRayParams)
@@ -297,7 +286,6 @@ local GAME_PROFILES = {
                     local char = player.Character
                     if not char then return end
 
-                    -- 1. Matikan collision seluruh bagian tubuh karakter
                     for _, part in ipairs(char:GetDescendants()) do
                         if part:IsA("BasePart") and part.CanCollide then
                             csOriginalCharCollide[part] = true
@@ -309,13 +297,10 @@ local GAME_PROFILES = {
                     local hum = char:FindFirstChildOfClass("Humanoid")
                     if not root or not hum or hum.Health <= 0 then return end
 
-                    -- 2. Nonaktifkan collision penghalang vertikal di depan karakter pada klien
-                    -- (Kecuali lantai di bawah kaki agar karakter tidak jatuh menembus map)
                     local floorY = root.Position.Y - (hum.HipHeight + (root.Size.Y * 0.5)) + 0.35
                     local scanCenter = root.Position + (root.CFrame.LookVector * 2.2)
                     local nearbyParts = workspace:GetPartBoundsInBox(CFrame.new(scanCenter), Vector3.new(5.5, 5.5, 5.5))
 
-                    -- Kembalikan part yang sudah jauh dari karakter
                     for part, wasCol in pairs(csModifiedWorldParts) do
                         if not part or not part.Parent or (part.Position - root.Position).Magnitude > 14 then
                             if part and part.Parent then
@@ -327,7 +312,6 @@ local GAME_PROFILES = {
 
                     for _, part in ipairs(nearbyParts) do
                         if part:IsA("BasePart") and not part:IsDescendantOf(char) then
-                            -- Lindungi lantai di bawah kaki karakter
                             local partTopY = part.Position.Y + (part.Size.Y * 0.5)
                             if partTopY > floorY and part.CanCollide then
                                 csModifiedWorldParts[part] = true
@@ -336,7 +320,6 @@ local GAME_PROFILES = {
                         end
                     end
 
-                    -- 3. Jika Smart Line-of-Sight Bypass aktif, cari celah bebas raycast saat bergerak
                     if csSmartWallBypass and hum.MoveDirection.Magnitude > 0.15 and (tick() - csLastBypassTick >= 0.35) then
                         local flatDir = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
                         if flatDir.Magnitude > 0.01 then
@@ -361,7 +344,6 @@ local GAME_PROFILES = {
                 if csFlyToggleObj then csFlyToggleObj.Set(false, true) end
             end))
 
-            -- Kontrol Kecepatan Berbasis Velocity Stabil (Bebas Spike & Konsisten)
             ctx.TrackConnection(RunService.Heartbeat:Connect(function()
                 local char = player.Character
                 if not char then return end
@@ -384,7 +366,6 @@ local GAME_PROFILES = {
                 local unitDir = flatMove.Unit
                 local curVel = root.AssemblyLinearVelocity
 
-                -- Saat Noclip aktif, jaga kecepatan di 18 studs/s agar tidak memicu rollback jarak
                 if csNoclipEnabled then
                     root.AssemblyLinearVelocity = Vector3.new(unitDir.X * 18, curVel.Y, unitDir.Z * 18)
                     return
@@ -392,7 +373,6 @@ local GAME_PROFILES = {
 
                 if not csSpeedEnabled then return end
 
-                -- Jaga properti WalkSpeed tetap pada nilai normal game agar tidak terdeteksi
                 if hum.WalkSpeed > 22 then
                     hum.WalkSpeed = 16
                 end
@@ -405,9 +385,6 @@ local GAME_PROFILES = {
                 )
             end))
 
-            -- ======================================================
-            -- UI KHUSUS CRIMINAL SIMULATOR (v3.5)
-            -- ======================================================
             ctx.AddSectionHeader(ctx.PlayerPage, "Anti-Rollback Speed • Criminal Sim")
 
             ctx.AddToggle(ctx.PlayerPage, "Anti-Spike Limiter (≤26.5)", "Jaga kecepatan rata-rata agar tidak ditarik server", true, function(state)
@@ -464,7 +441,6 @@ local GAME_PROFILES = {
                 end
             end))
 
-            -- Teleportasi Pemain
             ctx.AddSectionHeader(ctx.PlayerPage, "Teleportasi Pemain")
 
             local tpCard = Instance.new("Frame", ctx.PlayerPage)
@@ -639,6 +615,282 @@ local GAME_PROFILES = {
                 if csFlyToggleObj then csFlyToggleObj.Set(false, true) end
                 local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
                 if hum then hum.Health = 0 end
+            end)
+        end,
+    },
+
+    -- 2. PROFIL BARU: VIOLENCE SURVIVAL (BODY-OUTLINE ESP PLAYER & KILLER)
+    {
+        Name = "Violence Project",
+        PlaceIds = { 93978595733734 },
+        GameId = 6739698191,
+        IncludeBasic = true, -- Pertahankan seluruh fitur Basic Mode tanpa mengubah apapun
+        BuildCustomFeatures = function(ctx)
+            local espMasterEnabled = false
+            local espKillerEnabled = true
+            local espPlayerEnabled = true
+            local espShowTag = true
+            local espMaxDistance = 500 -- Jarak maksimal dalam Studs
+
+            local COLOR_KILLER_FILL = Color3.fromRGB(235, 35, 45)
+            local COLOR_KILLER_OUTLINE = Color3.fromRGB(255, 95, 105)
+            local COLOR_PLAYER_FILL = Color3.fromRGB(25, 135, 255)
+            local COLOR_PLAYER_OUTLINE = Color3.fromRGB(95, 195, 255)
+
+            local KILLER_KEYWORDS = {
+                "killer", "murder", "slasher", "monster", "hunter",
+                "beast", "infected", "stalker", "fiend", "demon", "psycho"
+            }
+
+            local WEAPON_KEYWORDS = {
+                "knife", "machete", "chainsaw", "axe", "hatchet",
+                "scythe", "cleaver", "blade", "weapon", "claw"
+            }
+
+            local espEntries = {} -- [Player] = { Highlight = Highlight, Billboard = BillboardGui, DistLabel = TextLabel, RoleLabel = TextLabel }
+
+            local function containsKeyword(str, list)
+                if type(str) ~= "string" then return false end
+                local lower = str:lower()
+                for _, kw in ipairs(list) do
+                    if lower:find(kw, 1, true) then
+                        return true
+                    end
+                end
+                return false
+            end
+
+            -- Multi-layer Role Detector (Team -> Attributes -> ValueObjects -> Weapon/Rig)
+            local function isTargetKiller(targetPlr)
+                if not targetPlr then return false end
+
+                -- 1. Cek Team
+                if targetPlr.Team and containsKeyword(targetPlr.Team.Name, KILLER_KEYWORDS) then
+                    return true
+                end
+
+                -- 2. Cek Player Attributes
+                for attrName, attrVal in pairs(targetPlr:GetAttributes()) do
+                    if containsKeyword(attrName, KILLER_KEYWORDS) and attrVal == true then
+                        return true
+                    end
+                    if type(attrVal) == "string" and containsKeyword(attrVal, KILLER_KEYWORDS) then
+                        return true
+                    end
+                end
+
+                -- 3. Cek ValueObjects di Player (Role / Team / Status)
+                for _, child in ipairs(targetPlr:GetDescendants()) do
+                    if child:IsA("StringValue") and containsKeyword(child.Value, KILLER_KEYWORDS) then
+                        return true
+                    elseif child:IsA("BoolValue") and containsKeyword(child.Name, KILLER_KEYWORDS) and child.Value == true then
+                        return true
+                    end
+                end
+
+                -- 4. Cek Senjata / Rig Khusus pada Character & Backpack
+                local char = targetPlr.Character
+                if char then
+                    if containsKeyword(char.Name, KILLER_KEYWORDS) then
+                        return true
+                    end
+                    for _, item in ipairs(char:GetChildren()) do
+                        if item:IsA("Tool") and containsKeyword(item.Name, WEAPON_KEYWORDS) then
+                            return true
+                        end
+                    end
+                end
+
+                local backpack = targetPlr:FindFirstChild("Backpack")
+                if backpack then
+                    for _, item in ipairs(backpack:GetChildren()) do
+                        if item:IsA("Tool") and containsKeyword(item.Name, WEAPON_KEYWORDS) then
+                            return true
+                        end
+                    end
+                end
+
+                return false
+            end
+
+            local function destroyEspForPlayer(targetPlr)
+                local entry = espEntries[targetPlr]
+                if entry then
+                    if entry.Highlight and entry.Highlight.Parent then
+                        entry.Highlight:Destroy()
+                    end
+                    if entry.Billboard and entry.Billboard.Parent then
+                        entry.Billboard:Destroy()
+                    end
+                    espEntries[targetPlr] = nil
+                end
+            end
+
+            local function clearAllEsp()
+                for plr in pairs(espEntries) do
+                    destroyEspForPlayer(plr)
+                end
+                table.clear(espEntries)
+            end
+
+            local function getOrCreateEspEntry(targetPlr, char, headOrRoot)
+                local entry = espEntries[targetPlr]
+                if not entry then
+                    entry = {}
+                    espEntries[targetPlr] = entry
+                end
+
+                -- Highlight mengikuti lekuk & bentuk tubuh karakter (Chams + Body Outline)
+                if not entry.Highlight or not entry.Highlight.Parent or entry.Highlight.Adornee ~= char then
+                    if entry.Highlight then entry.Highlight:Destroy() end
+                    local hl = Instance.new("Highlight")
+                    hl.Name = "PK_BodyESP"
+                    hl.Adornee = char
+                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                    hl.FillTransparency = 0.55
+                    hl.OutlineTransparency = 0.0
+                    hl.Enabled = false
+                    hl.Parent = char
+                    entry.Highlight = hl
+                end
+
+                -- Tag Nama, Peran & Jarak Real-time
+                if not entry.Billboard or not entry.Billboard.Parent or entry.Billboard.Adornee ~= headOrRoot then
+                    if entry.Billboard then entry.Billboard:Destroy() end
+                    local bb = Instance.new("BillboardGui")
+                    bb.Name = "PK_TagESP"
+                    bb.Adornee = headOrRoot
+                    bb.Size = UDim2.new(0, 140, 0, 32)
+                    bb.StudsOffset = Vector3.new(0, 2.6, 0)
+                    bb.AlwaysOnTop = true
+                    bb.Enabled = false
+                    bb.Parent = headOrRoot
+
+                    local roleLbl = Instance.new("TextLabel", bb)
+                    roleLbl.Size = UDim2.new(1, 0, 0, 15)
+                    roleLbl.BackgroundTransparency = 1
+                    roleLbl.Font = Enum.Font.GothamBlack
+                    roleLbl.TextSize = 11
+                    roleLbl.TextStrokeTransparency = 0.35
+                    roleLbl.Text = targetPlr.DisplayName
+
+                    local distLbl = Instance.new("TextLabel", bb)
+                    distLbl.Position = UDim2.new(0, 0, 0, 15)
+                    distLbl.Size = UDim2.new(1, 0, 0, 14)
+                    distLbl.BackgroundTransparency = 1
+                    distLbl.Font = Enum.Font.GothamBold
+                    distLbl.TextSize = 9.5
+                    distLbl.TextColor3 = Color3.fromRGB(235, 240, 248)
+                    distLbl.TextStrokeTransparency = 0.4
+                    distLbl.Text = "0m"
+
+                    entry.Billboard = bb
+                    entry.RoleLabel = roleLbl
+                    entry.DistLabel = distLbl
+                end
+
+                return entry
+            end
+
+            ctx.TrackConnection(Players.PlayerRemoving:Connect(function(leavingPlr)
+                destroyEspForPlayer(leavingPlr)
+            end))
+
+            ctx.RegisterCleanup(function()
+                espMasterEnabled = false
+                clearAllEsp()
+            end)
+
+            -- Loop Pembaruan ESP & Distance Culling (Optimal & Hemat Slot Highlight)
+            local espAcc = 0
+            ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
+                espAcc += dt
+                if espAcc < 0.08 then return end -- Refresh ~12.5 FPS (ringan & responsif)
+                espAcc = 0
+
+                if not espMasterEnabled then
+                    clearAllEsp()
+                    return
+                end
+
+                local localChar = player.Character
+                local localRoot = localChar and localChar:FindFirstChild("HumanoidRootPart")
+                local cam = workspace.CurrentCamera
+                local originPos = (localRoot and localRoot.Position) or (cam and cam.CFrame.Position)
+
+                for _, targetPlr in ipairs(Players:GetPlayers()) do
+                    if targetPlr ~= player then
+                        local char = targetPlr.Character
+                        local hum = char and char:FindFirstChildOfClass("Humanoid")
+                        local root = char and char:FindFirstChild("HumanoidRootPart")
+
+                        if not char or not hum or hum.Health <= 0 or not root or not originPos then
+                            destroyEspForPlayer(targetPlr)
+                        else
+                            local distance = (root.Position - originPos).Magnitude
+                            local killerRole = isTargetKiller(targetPlr)
+                            local roleAllowed = (killerRole and espKillerEnabled) or ((not killerRole) and espPlayerEnabled)
+
+                            -- Cek batas jarak dari slider GUI
+                            if roleAllowed and distance <= espMaxDistance then
+                                local anchorPart = char:FindFirstChild("Head") or root
+                                local entry = getOrCreateEspEntry(targetPlr, char, anchorPart)
+
+                                local fillColor = killerRole and COLOR_KILLER_FILL or COLOR_PLAYER_FILL
+                                local outlineColor = killerRole and COLOR_KILLER_OUTLINE or COLOR_PLAYER_OUTLINE
+
+                                entry.Highlight.FillColor = fillColor
+                                entry.Highlight.OutlineColor = outlineColor
+                                entry.Highlight.Enabled = true
+
+                                if espShowTag then
+                                    local roleTag = killerRole and "[KILLER]" or "[PLAYER]"
+                                    entry.RoleLabel.TextColor3 = outlineColor
+                                    entry.RoleLabel.Text = string.format("%s %s", roleTag, targetPlr.DisplayName)
+                                    entry.DistLabel.Text = string.format("%.0f studs", distance)
+                                    entry.Billboard.Enabled = true
+                                else
+                                    entry.Billboard.Enabled = false
+                                end
+                            else
+                                -- Di luar jarak batas atau filter dimatikan: bebaskan slot Highlight
+                                destroyEspForPlayer(targetPlr)
+                            end
+                        end
+                    end
+                end
+            end))
+
+            -- ======================================================
+            -- TAB KHUSUS ESP DI SIDEBAR (HANYA UNTUK GAME INI)
+            -- ======================================================
+            local espPage = ctx.CreateTab("ESP", "👁️", 2)
+
+            ctx.AddSectionHeader(espPage, "Body-Outline ESP • Violence")
+
+            ctx.AddToggle(espPage, "Aktifkan ESP Tubuh", "Sorot bentuk tubuh Killer & Player tembus dinding", false, function(state)
+                espMasterEnabled = state
+                if not state then
+                    clearAllEsp()
+                end
+            end)
+
+            ctx.AddToggle(espPage, "ESP Killer (Merah)", "Tampilkan outline tubuh Killer berwarna merah", true, function(state)
+                espKillerEnabled = state
+            end)
+
+            ctx.AddToggle(espPage, "ESP Player (Biru)", "Tampilkan outline tubuh Player/Survivor berwarna biru", true, function(state)
+                espPlayerEnabled = state
+            end)
+
+            ctx.AddToggle(espPage, "Label Nama & Jarak", "Tampilkan peran [KILLER]/[PLAYER] dan jarak", true, function(state)
+                espShowTag = state
+            end)
+
+            ctx.AddSectionHeader(espPage, "Pengaturan Jarak Deteksi")
+
+            ctx.AddSlider(espPage, "Batas Jarak ESP", 50, 2000, 500, "STUDS", function(val)
+                espMaxDistance = val
             end)
         end,
     },
@@ -1091,7 +1343,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.5)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.6)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -1582,17 +1834,17 @@ local function addActionButton(parent, title, subtitle, btnLabel, btnColor, call
 end
 
 -- ==========================================================
--- PEMBUATAN 4 KATEGORI SIDEBAR
+-- PEMBUATAN KATEGORI SIDEBAR UTAMA
 -- ==========================================================
 local playerPage, selectPlayerTab = createTab("Player", "👤", 1)
-local aimPage = createTab("Aim", "🎯", 2)
-local settingsPage = createTab("Settings", "⚙️", 3)
-local infoPage = createTab("Info", "ℹ️", 4)
+local aimPage = createTab("Aim", "🎯", 3)
+local settingsPage = createTab("Settings", "⚙️", 4)
+local infoPage = createTab("Info", "ℹ️", 5)
 
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Anti-Rollback v3.5)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -2399,7 +2651,7 @@ local modalDesc = Instance.new("TextLabel", confirmModal)
 modalDesc.Position = UDim2.new(0, 14, 0, 34)
 modalDesc.Size = UDim2.new(1, -28, 0, 48)
 modalDesc.BackgroundTransparency = 1
-modalDesc.Text = "Apakah kamu yakin ingin menutup Papma Keuh? Semua efek aktif (Speed, Fly, Noclip, dll.) akan otomatis dimatikan dan kembali normal."
+modalDesc.Text = "Apakah kamu yakin ingin menutup Papma Keuh? Semua efek aktif (Speed, Fly, Noclip, ESP, dll.) akan otomatis dimatikan dan kembali normal."
 modalDesc.TextColor3 = THEME.TextMuted
 modalDesc.TextWrapped = true
 modalDesc.TextXAlignment = Enum.TextXAlignment.Left
@@ -2459,7 +2711,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v3.5 • CS Anti-Rollback & Smart Noclip Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v3.6 • Multi-Game Profile & Body-Outline ESP\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
