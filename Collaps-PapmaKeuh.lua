@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v4.5 — ANTI-GUI WIPE PROTECTION & CLEAN MENU
+    PAPMA KEUH v4.6 — SAFE ICON ENCODING & GUARANTEED UI RENDER
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -43,7 +43,6 @@ end
 -- PROTEKSI ANTI-GUI WIPE (GETHUI -> COREGUI -> PLAYERGUI)
 -- ==========================================================
 local function resolveSafeGuiParent()
-    -- 1. Prioritas Utama: gethui() (Tersembunyi penuh dari skrip anti-cheat game)
     local okHui, hui = pcall(function()
         if type(gethui) == "function" then
             return gethui()
@@ -54,7 +53,6 @@ local function resolveSafeGuiParent()
         return hui
     end
 
-    -- 2. Prioritas Kedua: CoreGui (Di luar jangkauan LocalScript game)
     local okCore, coreGui = pcall(function()
         return game:GetService("CoreGui")
     end)
@@ -69,7 +67,6 @@ local function resolveSafeGuiParent()
         end
     end
 
-    -- 3. Fallback Terakhir: PlayerGui
     return playerGui
 end
 
@@ -710,9 +707,6 @@ local GAME_PROFILES = {
         GameId = 6739698191,
         IncludeBasic = true,
         BuildCustomFeatures = function(ctx)
-            -- ======================================================
-            -- MODUL PLAYER: AUTO SELESAIKAN GENERATOR (PERFECT / WHITE LINE)
-            -- ======================================================
             local autoPerfectGenEnabled = false
             local skillCheckStatusLbl = nil
             local lastSkillCheckFire = 0
@@ -2104,7 +2098,7 @@ local GAME_PROFILES = {
                 end
             end))
 
-            local espPage = ctx.CreateTab("ESP", "👁️", 2)
+            local espPage = ctx.CreateTab("ESP", "◈", 2)
 
             ctx.AddSectionHeader(espPage, "ESP • In-Game & Spectate")
 
@@ -2204,10 +2198,8 @@ screenGui.Name = "PapmaKeuhModern"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-local mountedParent = protectAndMountGui(screenGui)
+protectAndMountGui(screenGui)
 
--- Watchdog Anti-Wipe: Jika anti-cheat game membuang/menghapus ScreenGui dari PlayerGui,
--- pindahkan otomatis ke container aman (gethui / CoreGui) selama skrip tidak di-Unload.
 screenGui.AncestryChanged:Connect(function(_, newParent)
     if isShuttingDown then return end
     if newParent == nil or newParent == playerGui then
@@ -2403,7 +2395,7 @@ local function awaitPasswordValidation()
     header.Position = UDim2.new(0, 16, 0, 12)
     header.Size = UDim2.new(1, -46, 0, 18)
     header.BackgroundTransparency = 1
-    header.Text = "🔒 PAPMA KEUH • ACCESS"
+    header.Text = "PAPMA KEUH • ACCESS"
     header.TextColor3 = THEME.TextPrimary
     header.TextXAlignment = Enum.TextXAlignment.Left
     header.Font = Enum.Font.GothamBlack
@@ -2639,7 +2631,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.5)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.6)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -2829,7 +2821,7 @@ local function createTab(name, icon, order)
     lbl.Position = UDim2.new(0, 10, 0, 0)
     lbl.Size = UDim2.new(1, -12, 1, 0)
     lbl.BackgroundTransparency = 1
-    lbl.Text = icon .. "  " .. name
+    lbl.Text = tostring(icon) .. "  " .. tostring(name)
     lbl.TextColor3 = THEME.TextMuted
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Font = Enum.Font.GothamBold
@@ -2846,10 +2838,10 @@ local function createTab(name, icon, order)
     page.Visible = false
 
     local pagePad = Instance.new("UIPadding", page)
-    pagePad.PaddingTop = UDim2.new(0, 10)
-    pagePad.PaddingBottom = UDim2.new(0, 12)
-    pagePad.PaddingLeft = UDim2.new(0, 11)
-    pagePad.PaddingRight = UDim2.new(0, 11)
+    pagePad.PaddingTop = UDim.new(0, 10)
+    pagePad.PaddingBottom = UDim.new(0, 12)
+    pagePad.PaddingLeft = UDim.new(0, 11)
+    pagePad.PaddingRight = UDim.new(0, 11)
 
     local pageLayout = Instance.new("UIListLayout", page)
     pageLayout.Padding = UDim.new(0, 6)
@@ -3141,23 +3133,26 @@ local function addActionButton(parent, title, subtitle, btnLabel, btnColor, call
 end
 
 -- ==========================================================
--- PEMBUATAN KATEGORI SIDEBAR UTAMA (TANPA KATEGORI AIM)
+-- PEMBUATAN KATEGORI SIDEBAR UTAMA (IKON BMP TUNGGAL ANTI-CRASH)
 -- ==========================================================
 local playerPage, selectPlayerTab = createTab("Player", "👤", 1)
-local settingsPage = createTab("Settings", "⚙️", 3)
-local infoPage = createTab("Info", "ℹ️", 4)
+local settingsPage = createTab("Settings", "⚙", 3)
+local infoPage = createTab("Info", "ℹ", 4)
+
+-- Aktifkan langsung tab Player sejak awal agar tidak pernah kosong
+selectPlayerTab()
 
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.5)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.6)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
 else
     addInfoBanner(
         playerPage,
-        "⚠️ Game Not Support — Menampilkan tampilan & fitur Basic Mode.",
+        "Not Support — Menampilkan tampilan & fitur Basic Mode.",
         THEME.Warning,
         THEME.Warning
     )
@@ -3875,7 +3870,7 @@ local modalTitle = Instance.new("TextLabel", confirmModal)
 modalTitle.Position = UDim2.new(0, 14, 0, 12)
 modalTitle.Size = UDim2.new(1, -28, 0, 18)
 modalTitle.BackgroundTransparency = 1
-modalTitle.Text = "⚠️ Tutup & Matikan Skrip?"
+modalTitle.Text = "Tutup & Matikan Skrip?"
 modalTitle.TextColor3 = THEME.TextPrimary
 modalTitle.TextXAlignment = Enum.TextXAlignment.Left
 modalTitle.Font = Enum.Font.GothamBlack
@@ -3946,7 +3941,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 3. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v4.5 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v4.6 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
@@ -3979,5 +3974,3 @@ end)
 
 addSectionHeader(infoPage, "Pintasan")
 addInfoBanner(infoPage, "[F] Stealth Fly • [RShift] Hide/Show • [X] Matikan Skrip", THEME.Border)
-
-selectPlayerTab()
