@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v5.4 — STRICT SKILLCHECK LOCK & ZERO-DELAY PARRY
+    PAPMA KEUH v5.5 — TOPOLOGY SKILLCHECK LOCK & ZERO-DELAY PARRY
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -702,7 +702,7 @@ local GAME_PROFILES = {
         end,
     },
 
-    -- 2. PROFIL: VIOLENCE PROJECT (v5.4 STRICT SKILLCHECK LOCK & ZERO-DELAY PARRY)
+    -- 2. PROFIL: VIOLENCE PROJECT (v5.5 TOPOLOGY SKILLCHECK & ZERO-DELAY PARRY)
     {
         Name = "Violence Project",
         PlaceIds = { 93978595733734 },
@@ -710,14 +710,14 @@ local GAME_PROFILES = {
         IncludeBasic = true,
         BuildCustomFeatures = function(ctx)
             -- ======================================================
-            -- UTILITAS INPUT UNIVERSAL (VIM + KEYPRESS)
+            -- UTILITAS INPUT UNIVERSAL (VIM + KEYPRESS + CLICK)
             -- ======================================================
             local function sendUniversalKey(keyCode, winVk)
                 if VirtualInputManager then
                     pcall(function()
                         VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
                     end)
-                    task.delay(0.03, function()
+                    task.delay(0.035, function()
                         pcall(function()
                             VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
                         end)
@@ -727,7 +727,7 @@ local GAME_PROFILES = {
                     pcall(function()
                         if keypress then
                             keypress(winVk)
-                            task.delay(0.03, function()
+                            task.delay(0.035, function()
                                 if keyrelease then keyrelease(winVk) end
                             end)
                         end
@@ -742,7 +742,7 @@ local GAME_PROFILES = {
                         local cx = cam and (cam.ViewportSize.X * 0.5) or 500
                         local cy = cam and (cam.ViewportSize.Y * 0.5) or 300
                         VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
-                        task.delay(0.03, function()
+                        task.delay(0.035, function()
                             pcall(function()
                                 VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
                             end)
@@ -752,7 +752,7 @@ local GAME_PROFILES = {
                 pcall(function()
                     if mouse1press then
                         mouse1press()
-                        task.delay(0.03, function()
+                        task.delay(0.035, function()
                             if mouse1release then mouse1release() end
                         end)
                     elseif mouse1click then
@@ -762,14 +762,14 @@ local GAME_PROFILES = {
             end
 
             -- ======================================================
-            -- BAGIAN A: GENERATOR AUTO-PERFECT (ANTI-FALSE-TRIGGER)
+            -- BAGIAN A: GENERATOR AUTO-PERFECT (DUAL-MODE TOPOLOGY LOCK)
             -- ======================================================
             local autoPerfectGenEnabled = false
             local skillCheckStatusLbl = nil
             local lastSkillCheckFire = 0
 
-            local rotHistory = {}
-            local trackedSkillCheck = nil
+            local elementHistory = {}
+            local lockedSession = nil
 
             local function normalizeAngle360(deg)
                 local a = deg % 360
@@ -796,8 +796,8 @@ local GAME_PROFILES = {
                 return true
             end
 
-            -- Syarat ketat: HARUS berada di tengah layar (bukan HUD pojok / billboard pinggir)
-            local function isStrictCenterScreen(guiObj)
+            -- Area tengah layar tempat Skill Check muncul (menghindari HUD pojok)
+            local function isInCenterZone(guiObj)
                 local cam = workspace.CurrentCamera
                 if not cam then return false end
                 local vp = cam.ViewportSize
@@ -805,11 +805,11 @@ local GAME_PROFILES = {
                 local center = guiObj.AbsolutePosition + (guiObj.AbsoluteSize * 0.5)
                 local nx = center.X / vp.X
                 local ny = center.Y / vp.Y
-                return nx >= 0.32 and nx <= 0.68 and ny >= 0.25 and ny <= 0.72
+                return nx >= 0.28 and nx <= 0.72 and ny >= 0.20 and ny <= 0.78
             end
 
-            -- Hanya membaca properti ROTASI murni (Rotation atau UIGradient.Rotation), TIDAK PERNAH AbsolutePosition
-            local function readPureRotation(guiObj)
+            -- Baca sudut murni dari properti Rotation atau UIGradient.Rotation
+            local function readRotationProp(guiObj)
                 if math.abs(guiObj.Rotation % 360) > 0.05 then
                     return normalizeAngle360(guiObj.Rotation), true
                 end
@@ -821,51 +821,29 @@ local GAME_PROFILES = {
             end
 
             local function isWhiteBrightColor(c)
-                return c.R >= 0.80 and c.G >= 0.80 and c.B >= 0.80
+                return c.R >= 0.78 and c.G >= 0.78 and c.B >= 0.78
             end
 
-            local function isRedNeedleColor(c)
-                return c.R >= 0.72 and c.G <= 0.35 and c.B <= 0.35
-            end
-
-            local function fireSkillCheckSpace(needleAng, targetAng)
-                local now = tick()
-                if (now - lastSkillCheckFire) < 0.65 then return end
-                lastSkillCheckFire = now
-
-                sendUniversalKey(Enum.KeyCode.Space, 0x20)
-
-                if trackedSkillCheck and trackedSkillCheck.container and trackedSkillCheck.container.Parent then
-                    for _, desc in ipairs(trackedSkillCheck.container:GetDescendants()) do
-                        if desc:IsA("GuiButton") and desc.Visible then
-                            pcall(function()
-                                if firesignal then
-                                    firesignal(desc.MouseButton1Click)
-                                    firesignal(desc.Activated)
-                                end
-                            end)
+            -- Cari kontainer lingkaran induk (berukuran persegi 95..420 px)
+            local function resolveRingContainer(needleObj, rootGui)
+                local cur = needleObj.Parent
+                local bestBox = nil
+                while cur and cur ~= rootGui and cur ~= playerGui do
+                    if cur:IsA("GuiObject") then
+                        local sz = cur.AbsoluteSize
+                        if sz.X >= 95 and sz.X <= 430 and sz.Y >= 95 and sz.Y <= 430 and math.abs(sz.X - sz.Y) <= 55 then
+                            bestBox = cur
+                            break
                         end
                     end
+                    cur = cur.Parent
                 end
-
-                if skillCheckStatusLbl then
-                    skillCheckStatusLbl.Text = string.format("Status: ✓ PERFECT! (Jarum %.0f° → Putih %.0f°)", needleAng, targetAng)
-                end
+                return bestBox or needleObj.Parent
             end
 
-            -- Validasi apakah suatu kontainer benar-benar Lingkaran Skill Check yang sah
-            local function isValidSkillCheckCircle(box)
-                if not box or not box:IsA("GuiObject") or not box.Visible then return false end
-                if not isStrictCenterScreen(box) then return false end
-                local sz = box.AbsoluteSize
-                -- Lingkaran Skill Check selalu berbentuk persegi (~110px s/d 380px)
-                if sz.X < 105 or sz.X > 390 or sz.Y < 105 or sz.Y > 390 then return false end
-                if math.abs(sz.X - sz.Y) > 45 then return false end
-                return true
-            end
-
-            -- Cari busur putih di dalam kontainer Skill Check yang sudah terverifikasi
-            local function findWhiteZoneInCircle(container, pivotCenter, needleObj)
+            -- Cari zona putih di dalam kontainer Skill Check yang sudah terkunci
+            local function findWhiteTargetInContainer(container, pivotCenter, needleObj)
+                if not container or not container:IsA("GuiObject") then return nil end
                 local contSize = container.AbsoluteSize
                 local contArea = math.max(1, contSize.X * contSize.Y)
 
@@ -874,26 +852,26 @@ local GAME_PROFILES = {
 
                 for _, item in ipairs(container:GetDescendants()) do
                     if item:IsA("GuiObject") and item ~= needleObj and item ~= container and item.Visible then
-                        if not item:IsA("TextLabel") and not item:IsA("TextBox") then
+                        if not item:IsA("TextLabel") and not item:IsA("TextBox") and not needleObj:IsAncestorOf(item) and not item:IsAncestorOf(needleObj) then
                             local iLower = item.Name:lower()
-                            if not iLower:find("space", 1, true)
-                                and not iLower:find("key", 1, true)
+                            if not iLower:find("key", 1, true)
+                                and not iLower:find("prompt", 1, true)
                                 and not iLower:find("bg", 1, true)
                                 and not iLower:find("back", 1, true)
-                                and not iLower:find("ring", 1, true) then
+                                and not iLower:find("shadow", 1, true) then
 
                                 local sz = item.AbsoluteSize
                                 local itemArea = sz.X * sz.Y
                                 local iCenter = item.AbsolutePosition + (sz * 0.5)
                                 local distFromCenter = (iCenter - pivotCenter).Magnitude
-                                local rotAng, hasRot = readPureRotation(item)
+                                local _, hasRot = readRotationProp(item)
 
-                                -- Abaikan latar belakang lingkaran penuh yang diam di sudut 0°
-                                local isStaticFullCircle = (itemArea >= contArea * 0.65) and (distFromCenter < 6) and (not hasRot)
+                                -- Abaikan lingkaran latar penuh yang menutupi seluruh kontainer tanpa rotasi
+                                local isFullBgCircle = (itemArea >= contArea * 0.70) and (distFromCenter < 8) and (not hasRot)
 
-                                if not isStaticFullCircle and distFromCenter <= 210 then
-                                    local isWhiteImg = item:IsA("ImageLabel") and item.ImageTransparency < 0.55 and isWhiteBrightColor(item.ImageColor3)
-                                    local isWhiteBg = item.BackgroundTransparency < 0.60 and isWhiteBrightColor(item.BackgroundColor3)
+                                if not isFullBgCircle and distFromCenter <= 230 then
+                                    local isWhiteImg = item:IsA("ImageLabel") and item.ImageTransparency < 0.65 and isWhiteBrightColor(item.ImageColor3)
+                                    local isWhiteBg = item.BackgroundTransparency < 0.65 and isWhiteBrightColor(item.BackgroundColor3)
 
                                     local isPerfectName = iLower:find("perfect", 1, true)
                                         or iLower:find("great", 1, true)
@@ -908,12 +886,13 @@ local GAME_PROFILES = {
                                         or iLower:find("slice", 1, true)
                                         or iLower:find("arc", 1, true)
                                         or iLower:find("good", 1, true)
+                                        or iLower:find("hit", 1, true)
 
                                     if isPerfectName or isZoneName or isWhiteImg or isWhiteBg then
                                         local score = 0
-                                        if isPerfectName then score += 50 end
-                                        if isZoneName then score += 30 end
-                                        if isWhiteImg or isWhiteBg then score += 35 end
+                                        if isPerfectName then score += 55 end
+                                        if isZoneName then score += 35 end
+                                        if isWhiteImg or isWhiteBg then score += 40 end
                                         if hasRot then score += 20 end
 
                                         if score > bestScore then
@@ -930,132 +909,237 @@ local GAME_PROFILES = {
                 return bestTarget
             end
 
-            -- Cari Lingkaran Skill Check yang sah (DILARANG memindai seluruh PlayerGui secara bebas!)
-            local function detectStrictSkillCheck()
-                if trackedSkillCheck and trackedSkillCheck.needle and trackedSkillCheck.needle.Parent then
-                    if isGuiChainVisible(trackedSkillCheck.needle) and isStrictCenterScreen(trackedSkillCheck.needle) then
-                        if not trackedSkillCheck.target or not trackedSkillCheck.target.Parent then
-                            trackedSkillCheck.target = findWhiteZoneInCircle(
-                                trackedSkillCheck.container,
-                                trackedSkillCheck.pivotCenter,
-                                trackedSkillCheck.needle
-                            )
+            -- Baca sudut saat ini dari jarum (mendukung Mode ROTATION maupun Mode ORBIT)
+            local function readNeedleAngleDeg(session)
+                if session.mode == "ROTATION" then
+                    return readRotationProp(session.needle)
+                else
+                    local nCenter = session.needle.AbsolutePosition + (session.needle.AbsoluteSize * 0.5)
+                    local off = nCenter - session.pivotCenter
+                    return normalizeAngle360(math.deg(math.atan2(off.Y, off.X)) + 90)
+                end
+            end
+
+            -- Baca sudut target zona putih (mendukung atribut, rotasi langsung, UIGradient, dan posisi orbit)
+            local function readWhiteTargetAngleDeg(session)
+                local t = session.target
+                local c = session.container
+                if not t or not t.Parent then return nil end
+
+                local attrDeg = t:GetAttribute("PerfectAngle")
+                    or t:GetAttribute("TargetAngle")
+                    or t:GetAttribute("Angle")
+                    or t:GetAttribute("Rotation")
+                    or (c and (c:GetAttribute("PerfectAngle") or c:GetAttribute("TargetAngle")))
+                if type(attrDeg) == "number" then
+                    return normalizeAngle360(attrDeg)
+                end
+
+                -- Cek apakah ada UIGradient pada target yang memutar busur putih
+                local grad = t:FindFirstChildOfClass("UIGradient")
+                if grad and math.abs(grad.Rotation % 360) > 0.05 then
+                    return normalizeAngle360(grad.Rotation)
+                end
+
+                -- Cek rotasi properti target (biasanya sudut awal busur; tambahkan +8° menuju pusat busur)
+                local tRot, hasRot = readRotationProp(t)
+                if hasRot then
+                    return normalizeAngle360(tRot + 8.0)
+                end
+
+                -- Cek posisi orbit target relatif terhadap pusat lingkaran kontainer
+                local tCenter = t.AbsolutePosition + (t.AbsoluteSize * 0.5)
+                local off = tCenter - session.pivotCenter
+                if off.Magnitude >= 12 then
+                    return normalizeAngle360(math.deg(math.atan2(off.Y, off.X)) + 90)
+                end
+
+                -- Jika sudut target tepat di 0° (puncak atas lingkaran)
+                if math.abs(t.Rotation % 360) <= 0.05 then
+                    return 0
+                end
+
+                return nil
+            end
+
+            -- Deteksi tombol yang diminta di tengah lingkaran (default Space)
+            local function detectPromptKey(container)
+                if container and container:IsA("GuiObject") then
+                    for _, d in ipairs(container:GetDescendants()) do
+                        if d:IsA("TextLabel") and d.Visible then
+                            local txt = (d.Text or ""):gsub("%s+", ""):upper()
+                            if txt == "E" or txt == "[E]" then
+                                return Enum.KeyCode.E, 0x45, "E"
+                            elseif txt == "F" or txt == "[F]" then
+                                return Enum.KeyCode.F, 0x46, "F"
+                            elseif txt == "Q" or txt == "[Q]" then
+                                return Enum.KeyCode.Q, 0x51, "Q"
+                            elseif txt == "R" or txt == "[R]" then
+                                return Enum.KeyCode.R, 0x52, "R"
+                            end
                         end
-                        return trackedSkillCheck
                     end
                 end
-                trackedSkillCheck = nil
+                return Enum.KeyCode.Space, 0x20, "SPACE"
+            end
+
+            local function executeSkillCheckPress(needleAng, targetAng, session)
+                local now = tick()
+                if (now - lastSkillCheckFire) < 0.60 then return end
+                lastSkillCheckFire = now
+
+                local keyEnum, winVk, keyLabel = detectPromptKey(session.container)
+                sendUniversalKey(keyEnum, winVk)
+
+                -- Picu juga jika ada GuiButton di dalam kontainer Skill Check
+                if session.container and session.container.Parent then
+                    for _, desc in ipairs(session.container:GetDescendants()) do
+                        if desc:IsA("GuiButton") and desc.Visible then
+                            pcall(function()
+                                if firesignal then
+                                    firesignal(desc.MouseButton1Click)
+                                    firesignal(desc.Activated)
+                                end
+                            end)
+                        end
+                    end
+                end
+
+                if skillCheckStatusLbl then
+                    skillCheckStatusLbl.Text = string.format("Status: ✓ PERFECT [%s]! (Jarum %.0f° → Putih %.0f°)", keyLabel, needleAng, targetAng)
+                end
+            end
+
+            -- Pemindai Topologi Skill Check (Dual-Mode: Rotation & Orbit)
+            local function scanActiveSkillCheck()
+                if lockedSession and lockedSession.needle and lockedSession.needle.Parent then
+                    if isGuiChainVisible(lockedSession.needle) and isInCenterZone(lockedSession.needle) then
+                        if not lockedSession.target or not lockedSession.target.Parent then
+                            lockedSession.target = findWhiteTargetInContainer(
+                                lockedSession.container,
+                                lockedSession.pivotCenter,
+                                lockedSession.needle
+                            )
+                        end
+                        return lockedSession
+                    end
+                end
+                lockedSession = nil
 
                 local now = tick()
-
-                -- Kumpulkan HANYA kontainer lingkaran di tengah layar yang memiliki teks tombol ("Space"/"E"/dll.) atau nama SkillCheck
-                local candidateContainers = {}
-                local visitedContainers = {}
+                local cam = workspace.CurrentCamera
+                local screenCenter = cam and (cam.ViewportSize * 0.5) or Vector2.new(640, 360)
 
                 for _, gui in ipairs(playerGui:GetChildren()) do
                     if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "PapmaKeuhModern" then
-                        -- Jangan pernah menyentuh ScreenGui dengan nama interaksi dunia / billboard
                         local gLower = gui.Name:lower()
-                        if not gLower:find("proximity", 1, true) and not gLower:find("billboard", 1, true) and not gLower:find("chat", 1, true) then
+                        if not gLower:find("chat", 1, true) and not gLower:find("freecam", 1, true) then
                             for _, desc in ipairs(gui:GetDescendants()) do
-                                if desc:IsA("GuiObject") and desc.Visible and isStrictCenterScreen(desc) then
-                                    local dLower = desc.Name:lower()
-                                    local isSkillNamed = dLower:find("skillcheck", 1, true)
-                                        or dLower:find("skill_check", 1, true)
-                                        or dLower:find("minigame", 1, true)
-                                        or dLower:find("qte", 1, true)
+                                if desc:IsA("GuiObject") and desc.Visible and isInCenterZone(desc) then
+                                    -- Jangan melacak container besar (> 450px) atau BillboardGui dunia
+                                    local sz = desc.AbsoluteSize
+                                    if sz.X >= 2 and sz.X <= 430 and sz.Y >= 2 and sz.Y <= 430 and not desc:FindFirstAncestorOfClass("BillboardGui") then
+                                        local rotDeg = readRotationProp(desc)
+                                        local curCenter = desc.AbsolutePosition + (sz * 0.5)
 
-                                    local isCenterKeyPrompt = false
-                                    if desc:IsA("TextLabel") then
-                                        local rawTxt = (desc.Text or ""):gsub("%s+", ""):lower()
-                                        if rawTxt == "space" or rawTxt == "[space]" or rawTxt == "e" or rawTxt == "f" then
-                                            isCenterKeyPrompt = true
-                                        end
-                                    end
+                                        -- Hitung sudut orbit relatif terhadap kontainer induk (atau pusat layar)
+                                        local parentObj = desc.Parent
+                                        local refCenter = (parentObj and parentObj:IsA("GuiObject"))
+                                            and (parentObj.AbsolutePosition + (parentObj.AbsoluteSize * 0.5))
+                                            or screenCenter
+                                        local orbitVec = curCenter - refCenter
+                                        local orbitDist = orbitVec.Magnitude
+                                        local orbitDeg = normalizeAngle360(math.deg(math.atan2(orbitVec.Y, orbitVec.X)) + 90)
 
-                                    if isSkillNamed or isCenterKeyPrompt then
-                                        local cur = desc
-                                        local validBox = nil
-                                        while cur and cur ~= gui do
-                                            if isValidSkillCheckCircle(cur) then
-                                                validBox = cur
-                                                break
-                                            end
-                                            cur = cur.Parent
-                                        end
-
-                                        if validBox and not visitedContainers[validBox] then
-                                            visitedContainers[validBox] = true
-                                            table.insert(candidateContainers, { gui = gui, box = validBox })
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-
-                -- Jika tidak ada kontainer Skill Check di tengah layar, langsung berhenti (0 false trigger!)
-                if #candidateContainers == 0 then
-                    return nil
-                end
-
-                for _, entry in ipairs(candidateContainers) do
-                    local box = entry.box
-                    local pivotCenter = box.AbsolutePosition + (box.AbsoluteSize * 0.5)
-
-                    for _, desc in ipairs(box:GetDescendants()) do
-                        if desc:IsA("GuiObject") and desc ~= box and desc.Visible then
-                            local rotDeg, hasRot = readPureRotation(desc)
-                            local curPos = desc.AbsolutePosition
-
-                            local hist = rotHistory[desc]
-                            if not hist then
-                                hist = {
-                                    lastAngle = rotDeg,
-                                    lastPos = curPos,
-                                    lastTs = now,
-                                    movingFrames = 0,
-                                    angularVel = 0,
-                                }
-                                rotHistory[desc] = hist
-                            else
-                                local dt = now - hist.lastTs
-                                local posShift = (curPos - hist.lastPos).Magnitude
-                                -- Jarum Skill Check berputar di tempat (pergeseran posisi layar < 3 px)
-                                if dt > 0 and dt < 0.20 and posShift < 3.0 then
-                                    local dAng = signedAngleDelta(rotDeg, hist.lastAngle)
-                                    if math.abs(dAng) > 0.8 then
-                                        local vel = dAng / dt
-                                        if math.abs(vel) >= 85 and math.abs(vel) <= 950 then
-                                            hist.movingFrames += 1
-                                            hist.angularVel = vel
+                                        local hist = elementHistory[desc]
+                                        if not hist then
+                                            hist = {
+                                                lastRot = rotDeg,
+                                                lastPos = curCenter,
+                                                lastOrbitDeg = orbitDeg,
+                                                lastOrbitDist = orbitDist,
+                                                lastTs = now,
+                                                rotFrames = 0,
+                                                orbitFrames = 0,
+                                                omega = 0,
+                                            }
+                                            elementHistory[desc] = hist
                                         else
-                                            hist.movingFrames = 0
-                                        end
-                                    elseif dt > 0.05 then
-                                        hist.movingFrames = 0
-                                    end
-                                else
-                                    hist.movingFrames = 0
-                                end
-                                hist.lastAngle = rotDeg
-                                hist.lastPos = curPos
-                                hist.lastTs = now
-                            end
+                                            local dt = now - hist.lastTs
+                                            if dt > 0 and dt < 0.18 then
+                                                -- Cek 1: Perubahan properti .Rotation murni (jarum berputar di porosnya)
+                                                local posShift = (curCenter - hist.lastPos).Magnitude
+                                                local dRot = signedAngleDelta(rotDeg, hist.lastRot)
+                                                if posShift < 4.0 and math.abs(dRot) > 0.8 then
+                                                    local vel = dRot / dt
+                                                    if math.abs(vel) >= 80 and math.abs(vel) <= 950 then
+                                                        hist.rotFrames += 1
+                                                        hist.omega = vel
+                                                    else
+                                                        hist.rotFrames = 0
+                                                    end
+                                                elseif dt > 0.04 then
+                                                    hist.rotFrames = 0
+                                                end
 
-                            -- Butuh minimal 3 frame rotasi murni berturut-turut sebelum diakui sebagai Jarum
-                            if hist.movingFrames >= 3 then
-                                local targetObj = findWhiteZoneInCircle(box, pivotCenter, desc)
-                                trackedSkillCheck = {
-                                    gui = entry.gui,
-                                    container = box,
-                                    pivotCenter = pivotCenter,
-                                    needle = desc,
-                                    target = targetObj,
-                                    hist = hist,
-                                }
-                                return trackedSkillCheck
+                                                -- Cek 2: Gerakan orbit melingkar (radius ke pusat tetap konstan ±3px, sudut berubah konstan)
+                                                local dOrb = signedAngleDelta(orbitDeg, hist.lastOrbitDeg)
+                                                local dRad = math.abs(orbitDist - hist.lastOrbitDist)
+                                                if orbitDist >= 25 and orbitDist <= 210 and dRad < 3.0 and math.abs(dOrb) > 0.8 then
+                                                    local velOrb = dOrb / dt
+                                                    if math.abs(velOrb) >= 80 and math.abs(velOrb) <= 950 then
+                                                        hist.orbitFrames += 1
+                                                        if hist.rotFrames == 0 then
+                                                            hist.omega = velOrb
+                                                        end
+                                                    else
+                                                        hist.orbitFrames = 0
+                                                    end
+                                                elseif dt > 0.04 then
+                                                    hist.orbitFrames = 0
+                                                end
+                                            else
+                                                hist.rotFrames = 0
+                                                hist.orbitFrames = 0
+                                            end
+
+                                            hist.lastRot = rotDeg
+                                            hist.lastPos = curCenter
+                                            hist.lastOrbitDeg = orbitDeg
+                                            hist.lastOrbitDist = orbitDist
+                                            hist.lastTs = now
+                                        end
+
+                                        local detectedMode = nil
+                                        if hist.rotFrames >= 3 then
+                                            detectedMode = "ROTATION"
+                                        elseif hist.orbitFrames >= 4 then
+                                            detectedMode = "ORBIT"
+                                        end
+
+                                        if detectedMode then
+                                            local box = resolveRingContainer(desc, gui)
+                                            local pivotCenter = (box and box:IsA("GuiObject"))
+                                                and (box.AbsolutePosition + (box.AbsoluteSize * 0.5))
+                                                or refCenter
+                                            local targetObj = findWhiteTargetInContainer(box, pivotCenter, desc)
+
+                                            -- Syarat anti-false-trigger: HARUS ada zona putih di dalam kontainer yang sama!
+                                            if targetObj then
+                                                lockedSession = {
+                                                    gui = gui,
+                                                    container = box,
+                                                    pivotCenter = pivotCenter,
+                                                    needle = desc,
+                                                    target = targetObj,
+                                                    mode = detectedMode,
+                                                    hist = hist,
+                                                }
+                                                return lockedSession
+                                            end
+                                        end
+                                    end
+                                end
                             end
                         end
                     end
@@ -1066,45 +1150,23 @@ local GAME_PROFILES = {
 
             ctx.TrackConnection(RunService.RenderStepped:Connect(function(frameDt)
                 if not autoPerfectGenEnabled then
-                    trackedSkillCheck = nil
-                    table.clear(rotHistory)
+                    lockedSession = nil
+                    table.clear(elementHistory)
                     return
                 end
 
-                local sc = detectStrictSkillCheck()
+                local sc = scanActiveSkillCheck()
                 if not sc or not sc.needle or not sc.needle.Parent then return end
 
-                local omega = sc.hist.angularVel
-                if math.abs(omega) < 85 then return end
+                local omega = sc.hist.omega
+                if math.abs(omega) < 80 then return end
 
-                local curNeedle = readPureRotation(sc.needle)
-                local targetDeg = nil
-
-                if sc.target and sc.target.Parent then
-                    local attrDeg = sc.target:GetAttribute("PerfectAngle")
-                        or sc.target:GetAttribute("TargetAngle")
-                        or sc.target:GetAttribute("Angle")
-                        or sc.container:GetAttribute("PerfectAngle")
-                        or sc.container:GetAttribute("TargetAngle")
-                    if type(attrDeg) == "number" then
-                        targetDeg = normalizeAngle360(attrDeg)
-                    else
-                        local tRot, hasRot = readPureRotation(sc.target)
-                        if hasRot then
-                            targetDeg = tRot
-                        else
-                            local c = sc.target.AbsolutePosition + (sc.target.AbsoluteSize * 0.5)
-                            local off = c - sc.pivotCenter
-                            if off.Magnitude >= 14 then
-                                targetDeg = normalizeAngle360(math.deg(math.atan2(off.Y, off.X)) + 90)
-                            end
-                        end
-                    end
-                end
+                local curNeedle = readNeedleAngleDeg(sc)
+                local targetDeg = readWhiteTargetAngleDeg(sc)
 
                 if not targetDeg then
-                    if skillCheckStatusLbl and (tick() - lastSkillCheckFire) > 1.0 then
-                        skillCheckStatusLbl.Text = string.format("Status: Lingkaran terdeteksi (Jarum %.0f°) • Mencari zona putih...", curNeedle)
+                    if skillCheckStatusLbl and (tick() - lastSkillCheckFire) > 0.8 then
+                        skillCheckStatusLbl.Text = string.format("Status: Jarum terkunci (%.0f°) • Membaca sudut putih...", curNeedle)
                     end
                     return
                 end
@@ -1113,10 +1175,15 @@ local GAME_PROFILES = {
                     and ((targetDeg - curNeedle) % 360)
                     or ((curNeedle - targetDeg) % 360)
 
-                local leadDeg = math.clamp(math.abs(omega) * (math.clamp(frameDt, 0.005, 0.045) + 0.014), 5.0, 15.0)
+                -- Kompensasi latensi frame + 16ms input pipeline agar tepat jatuh di garis putih
+                local leadDeg = math.clamp(math.abs(omega) * (math.clamp(frameDt, 0.005, 0.045) + 0.016), 5.5, 16.5)
 
-                if forwardDelta <= leadDeg or forwardDelta >= 357.0 then
-                    fireSkillCheckSpace(curNeedle, targetDeg)
+                if skillCheckStatusLbl and (tick() - lastSkillCheckFire) > 0.8 then
+                    skillCheckStatusLbl.Text = string.format("Status: Aktif • Jarum %.0f° | Putih %.0f°", curNeedle, targetDeg)
+                end
+
+                if forwardDelta <= leadDeg or forwardDelta >= 356.5 then
+                    executeSkillCheckPress(curNeedle, targetDeg, sc)
                 end
             end))
 
@@ -1124,8 +1191,8 @@ local GAME_PROFILES = {
 
             ctx.AddToggle(ctx.PlayerPage, "Auto Selesaikan Gene (Perfect)", "Otomatis pukul garis putih (Perfect) anti-meledak", false, function(state)
                 autoPerfectGenEnabled = state
-                trackedSkillCheck = nil
-                table.clear(rotHistory)
+                lockedSession = nil
+                table.clear(elementHistory)
                 if skillCheckStatusLbl then
                     skillCheckStatusLbl.Text = state
                         and "Status: Aktif • Menunggu lingkaran Skill Check..."
@@ -2529,7 +2596,7 @@ local GAME_PROFILES = {
                 end
                 clearAllEsp()
                 table.clear(roleCache)
-                table.clear(rotHistory)
+                table.clear(elementHistory)
             end)
 
             local espAcc = 0
@@ -3323,7 +3390,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v5.4)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v5.5)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -3836,7 +3903,7 @@ selectPlayerTab()
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif v5.4)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v5.5)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -4632,7 +4699,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 3. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v5.4 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v5.5 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
