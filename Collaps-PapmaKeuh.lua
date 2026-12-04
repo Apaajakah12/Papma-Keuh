@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v5.2 — ZERO-DELAY PARRY & CLEAN AUTO-PERFECT
+    PAPMA KEUH v5.3 — PRECISION AUTO-PERFECT & ZERO-DELAY PARRY
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -702,7 +702,7 @@ local GAME_PROFILES = {
         end,
     },
 
-    -- 2. PROFIL: VIOLENCE PROJECT (v5.2 ZERO-DELAY PARRY & 1-TOGGLE AUTO PERFECT)
+    -- 2. PROFIL: VIOLENCE PROJECT (v5.3 PRECISION AUTO-PERFECT & ZERO-DELAY PARRY)
     {
         Name = "Violence Project",
         PlaceIds = { 93978595733734 },
@@ -710,7 +710,7 @@ local GAME_PROFILES = {
         IncludeBasic = true,
         BuildCustomFeatures = function(ctx)
             -- ======================================================
-            -- UTILITAS INPUT UNIVERSAL (VIM + KEYPRESS + REMOTES)
+            -- UTILITAS INPUT UNIVERSAL (VIM + KEYPRESS)
             -- ======================================================
             local function sendUniversalKey(keyCode, winVk)
                 if VirtualInputManager then
@@ -762,7 +762,7 @@ local GAME_PROFILES = {
             end
 
             -- ======================================================
-            -- BAGIAN A: GENERATOR AUTO-PERFECT (1 FITUR TUNGGAL)
+            -- BAGIAN A: GENERATOR AUTO-PERFECT (NO BLIND TIMER • WHITE ZONE LOCK)
             -- ======================================================
             local autoPerfectGenEnabled = false
             local skillCheckStatusLbl = nil
@@ -770,7 +770,6 @@ local GAME_PROFILES = {
 
             local rotHistory = {}
             local trackedSkillCheck = nil
-            local promptFirstSeenTick = nil
 
             local function normalizeAngle360(deg)
                 local a = deg % 360
@@ -805,30 +804,34 @@ local GAME_PROFILES = {
                 local center = guiObj.AbsolutePosition + (guiObj.AbsoluteSize * 0.5)
                 local nx = center.X / vp.X
                 local ny = center.Y / vp.Y
-                return nx >= 0.22 and nx <= 0.78 and ny >= 0.22 and ny <= 0.78
+                return nx >= 0.20 and nx <= 0.80 and ny >= 0.20 and ny <= 0.80
             end
 
             local function isWhiteBrightColor(c)
-                return c.R >= 0.82 and c.G >= 0.82 and c.B >= 0.82
+                return c.R >= 0.78 and c.G >= 0.78 and c.B >= 0.78
+            end
+
+            local function isRedNeedleColor(c)
+                return c.R >= 0.72 and c.G <= 0.35 and c.B <= 0.35
             end
 
             local function readElementAngle(guiObj, pivotCenter)
                 -- 1. Properti Rotation langsung pada GuiObject
-                if math.abs(guiObj.Rotation % 360) > 0.01 then
+                if math.abs(guiObj.Rotation % 360) > 0.05 then
                     return normalizeAngle360(guiObj.Rotation)
                 end
 
-                -- 2. Properti Rotation pada UIGradient anak (sering dipakai untuk jarum/busur radial)
+                -- 2. Properti Rotation pada UIGradient anak
                 local grad = guiObj:FindFirstChildOfClass("UIGradient")
-                if grad and math.abs(grad.Rotation % 360) > 0.01 then
+                if grad and math.abs(grad.Rotation % 360) > 0.05 then
                     return normalizeAngle360(grad.Rotation)
                 end
 
-                -- 3. Posisi orbit relatif terhadap pusat lingkaran
+                -- 3. Posisi koordinat relatif terhadap pusat lingkaran (0° = Atas / Jam 12, searah jarum jam)
                 if pivotCenter then
                     local c = guiObj.AbsolutePosition + (guiObj.AbsoluteSize * 0.5)
                     local off = c - pivotCenter
-                    if off.Magnitude >= 16 then
+                    if off.Magnitude >= 14 then
                         return normalizeAngle360(math.deg(math.atan2(off.Y, off.X)) + 90)
                     end
                 end
@@ -836,15 +839,14 @@ local GAME_PROFILES = {
                 return normalizeAngle360(guiObj.Rotation)
             end
 
-            local function fireSkillCheckSpace()
+            local function fireSkillCheckSpace(needleAng, targetAng)
                 local now = tick()
-                if (now - lastSkillCheckFire) < 0.45 then return end
+                if (now - lastSkillCheckFire) < 0.55 then return end
                 lastSkillCheckFire = now
 
-                -- 1. Kirim tombol Space (KeyCode.Space & VirtualKey 0x20)
+                -- Tekan Space (hanya dipanggil saat jarum tepat menyentuh zona putih)
                 sendUniversalKey(Enum.KeyCode.Space, 0x20)
 
-                -- 2. Aktivasi tombol di kontainer Skill Check jika ada (untuk layar sentuh/klik)
                 if trackedSkillCheck and trackedSkillCheck.container and trackedSkillCheck.container.Parent then
                     for _, desc in ipairs(trackedSkillCheck.container:GetDescendants()) do
                         if desc:IsA("GuiButton") and desc.Visible then
@@ -858,40 +860,25 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- 3. Trigger RemoteEvent SkillCheck jika tersedia
-                for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
-                    if desc:IsA("RemoteEvent") then
-                        local rName = desc.Name:lower()
-                        if rName:find("skillcheck", 1, true) or rName:find("skill_check", 1, true) then
-                            pcall(function()
-                                desc:FireServer("Perfect")
-                                desc:FireServer("Great")
-                                desc:FireServer(true)
-                            end)
-                        end
-                    end
-                end
-
                 if skillCheckStatusLbl then
-                    skillCheckStatusLbl.Text = "Status: ✓ Perfect Skill Check Tereksekusi!"
+                    skillCheckStatusLbl.Text = string.format("Status: ✓ PERFECT! (Jarum %.0f° ≈ Putih %.0f°)", needleAng, targetAng)
                 end
             end
 
-            -- Cari prompt Skill Check berdasarkan teks "Space" / kontainer tengah layar
-            local function findActiveSkillCheckPrompt()
+            local function findActiveSkillCheckContainer()
                 for _, gui in ipairs(playerGui:GetChildren()) do
                     if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "PapmaKeuhModern" then
                         for _, desc in ipairs(gui:GetDescendants()) do
                             if desc:IsA("TextLabel") and desc.Visible and isCenterViewport(desc) then
                                 local txt = (desc.Text or ""):gsub("%s+", ""):lower()
                                 if txt == "space" or txt == "[space]" then
-                                    -- Naik ke kontainer lingkaran Skill Check (ukuran ~100..420 px)
+                                    -- Naik ke kontainer lingkaran Skill Check (ukuran ~100..440 px)
                                     local bestBox = desc.Parent
                                     local cur = desc.Parent
                                     while cur and cur ~= gui do
                                         if cur:IsA("GuiObject") then
                                             local sz = cur.AbsoluteSize
-                                            if sz.X >= 95 and sz.X <= 440 and sz.Y >= 95 and sz.Y <= 440 then
+                                            if sz.X >= 95 and sz.X <= 460 and sz.Y >= 95 and sz.Y <= 460 then
                                                 bestBox = cur
                                                 break
                                             end
@@ -909,16 +896,90 @@ local GAME_PROFILES = {
                 return nil, nil
             end
 
+            local function findWhiteTargetInContainer(container, pivotCenter, needleObj)
+                local contSize = container.AbsoluteSize
+                local contArea = math.max(1, contSize.X * contSize.Y)
+
+                local bestTarget = nil
+                local bestScore = 0
+
+                for _, item in ipairs(container:GetDescendants()) do
+                    if item:IsA("GuiObject") and item ~= needleObj and item ~= container and item.Visible then
+                        if not item:IsA("TextLabel") and not item:IsA("TextBox") then
+                            local iLower = item.Name:lower()
+                            if not iLower:find("space", 1, true) and not iLower:find("key", 1, true) and not iLower:find("bg", 1, true) and not iLower:find("back", 1, true) then
+                                local sz = item.AbsoluteSize
+                                local itemArea = sz.X * sz.Y
+                                local iCenter = item.AbsolutePosition + (sz * 0.5)
+                                local distFromCenter = (iCenter - pivotCenter).Magnitude
+
+                                -- Jangan pilih lingkaran latar penuh yang berpusat persis di tengah tanpa rotasi
+                                local isFullRingOverlay = (itemArea >= contArea * 0.65)
+                                    and (distFromCenter < 6)
+                                    and (math.abs(item.Rotation % 360) <= 0.05)
+
+                                if not isFullRingOverlay and distFromCenter <= 240 then
+                                    local isWhiteImg = item:IsA("ImageLabel") and item.ImageTransparency < 0.6 and isWhiteBrightColor(item.ImageColor3)
+                                    local isWhiteBg = item.BackgroundTransparency < 0.65 and isWhiteBrightColor(item.BackgroundColor3)
+
+                                    -- Cek juga UIStroke putih pada segmen busur
+                                    local stroke = item:FindFirstChildOfClass("UIStroke")
+                                    local isWhiteStroke = stroke and stroke.Enabled and stroke.Transparency < 0.65 and isWhiteBrightColor(stroke.Color)
+
+                                    local isPerfectName = iLower:find("perfect", 1, true)
+                                        or iLower:find("great", 1, true)
+                                        or iLower:find("white", 1, true)
+                                        or iLower:find("crit", 1, true)
+                                        or iLower:find("bonus", 1, true)
+                                        or iLower:find("success", 1, true)
+
+                                    local isZoneName = iLower:find("zone", 1, true)
+                                        or iLower:find("target", 1, true)
+                                        or iLower:find("area", 1, true)
+                                        or iLower:find("slice", 1, true)
+                                        or iLower:find("arc", 1, true)
+                                        or iLower:find("good", 1, true)
+
+                                    local ang = readElementAngle(item, pivotCenter)
+                                    local hasRotOrOffset = (math.abs(item.Rotation % 360) > 0.05) or (distFromCenter >= 16)
+
+                                    local score = 0
+                                    if isPerfectName then score += 45 end
+                                    if isZoneName then score += 25 end
+                                    if isWhiteImg or isWhiteBg or isWhiteStroke then score += 30 end
+                                    if hasRotOrOffset then score += 15 end
+
+                                    -- Wajib punya indikasi nama target/zona ATAU warna putih terang
+                                    if (isPerfectName or isZoneName or isWhiteImg or isWhiteBg or isWhiteStroke) and score > bestScore then
+                                        bestScore = score
+                                        bestTarget = item
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+
+                return bestTarget
+            end
+
             local function detectSkillCheckElements()
                 if trackedSkillCheck and trackedSkillCheck.needle and trackedSkillCheck.needle.Parent then
                     if isGuiChainVisible(trackedSkillCheck.needle) and isCenterViewport(trackedSkillCheck.needle) then
+                        if not trackedSkillCheck.target or not trackedSkillCheck.target.Parent then
+                            trackedSkillCheck.target = findWhiteTargetInContainer(
+                                trackedSkillCheck.container,
+                                trackedSkillCheck.pivotCenter,
+                                trackedSkillCheck.needle
+                            )
+                        end
                         return trackedSkillCheck
                     end
                 end
                 trackedSkillCheck = nil
 
                 local now = tick()
-                local promptGui, promptContainer = findActiveSkillCheckPrompt()
+                local promptGui, promptContainer = findActiveSkillCheckContainer()
                 local searchRoots = {}
                 if promptContainer then
                     table.insert(searchRoots, { gui = promptGui, root = promptContainer })
@@ -953,9 +1014,9 @@ local GAME_PROFILES = {
                                 local dt = now - hist.lastTs
                                 if dt > 0 and dt < 0.22 then
                                     local dAng = signedAngleDelta(angle, hist.lastAngle)
-                                    if math.abs(dAng) > 0.55 then
+                                    if math.abs(dAng) > 0.6 then
                                         local vel = dAng / dt
-                                        if math.abs(vel) >= 55 and math.abs(vel) <= 1200 then
+                                        if math.abs(vel) >= 65 and math.abs(vel) <= 1100 then
                                             hist.movingFrames += 1
                                             hist.angularVel = vel
                                         else
@@ -978,14 +1039,18 @@ local GAME_PROFILES = {
                                     or nLower:find("cursor", 1, true)
                                     or nLower:find("spinner", 1, true)
                                     or nLower:find("hand", 1, true)
-                                    or nLower:find("line", 1, true)) and 10 or 0
+                                    or nLower:find("line", 1, true)) and 15 or 0
+
+                                local isRed = (desc:IsA("ImageLabel") and isRedNeedleColor(desc.ImageColor3))
+                                    or (desc.BackgroundTransparency < 0.7 and isRedNeedleColor(desc.BackgroundColor3))
+                                local colorBoost = isRed and 15 or 0
 
                                 table.insert(rotatingCandidates, {
                                     needle = desc,
                                     gui = scope.gui,
                                     container = promptContainer or desc.Parent or scope.gui,
                                     hist = hist,
-                                    score = (hist.movingFrames * 3) + nameBoost,
+                                    score = (hist.movingFrames * 3) + nameBoost + colorBoost,
                                 })
                             end
                         end
@@ -993,7 +1058,7 @@ local GAME_PROFILES = {
                 end
 
                 if #rotatingCandidates == 0 then
-                    return nil, promptContainer
+                    return nil
                 end
 
                 table.sort(rotatingCandidates, function(a, b) return a.score > b.score end)
@@ -1003,47 +1068,7 @@ local GAME_PROFILES = {
                     and (container.AbsolutePosition + (container.AbsoluteSize * 0.5))
                     or (best.needle.AbsolutePosition + (best.needle.AbsoluteSize * 0.5))
 
-                local bestTarget = nil
-                local bestTargetScore = -1
-
-                for _, item in ipairs(container:GetDescendants()) do
-                    if item:IsA("GuiObject") and item ~= best.needle and item.Visible then
-                        local iCenter = item.AbsolutePosition + (item.AbsoluteSize * 0.5)
-                        if (iCenter - pivotCenter).Magnitude <= 230 then
-                            local iLower = item.Name:lower()
-                            if not item:IsA("TextLabel") and not iLower:find("space", 1, true) and not iLower:find("key", 1, true) then
-                                local isPerfectName = iLower:find("perfect", 1, true)
-                                    or iLower:find("great", 1, true)
-                                    or iLower:find("white", 1, true)
-                                    or iLower:find("crit", 1, true)
-                                    or iLower:find("bonus", 1, true)
-                                    or iLower:find("success", 1, true)
-                                local isZoneName = iLower:find("zone", 1, true)
-                                    or iLower:find("target", 1, true)
-                                    or iLower:find("area", 1, true)
-                                    or iLower:find("slice", 1, true)
-                                    or iLower:find("arc", 1, true)
-                                    or iLower:find("good", 1, true)
-
-                                local isWhiteVisual = (item:IsA("ImageLabel") and isWhiteBrightColor(item.ImageColor3))
-                                    or (item.BackgroundTransparency < 0.8 and isWhiteBrightColor(item.BackgroundColor3))
-
-                                local ang = readElementAngle(item, pivotCenter)
-                                local hasAngle = math.abs(ang % 360) > 0.5
-
-                                local sc = (isPerfectName and 25 or 0)
-                                    + (isZoneName and 15 or 0)
-                                    + (isWhiteVisual and 10 or 0)
-                                    + (hasAngle and 8 or 0)
-
-                                if sc > bestTargetScore then
-                                    bestTargetScore = sc
-                                    bestTarget = item
-                                end
-                            end
-                        end
-                    end
-                end
+                local bestTarget = findWhiteTargetInContainer(container, pivotCenter, best.needle)
 
                 trackedSkillCheck = {
                     gui = best.gui,
@@ -1053,65 +1078,55 @@ local GAME_PROFILES = {
                     target = bestTarget,
                     hist = best.hist,
                 }
-                return trackedSkillCheck, promptContainer
+                return trackedSkillCheck
             end
 
             ctx.TrackConnection(RunService.RenderStepped:Connect(function(frameDt)
                 if not autoPerfectGenEnabled then
                     trackedSkillCheck = nil
-                    promptFirstSeenTick = nil
                     table.clear(rotHistory)
                     return
                 end
 
-                local now = tick()
-                local sc, promptContainer = detectSkillCheckElements()
+                local sc = detectSkillCheckElements()
+                if not sc or not sc.needle or not sc.needle.Parent then return end
 
-                if promptContainer then
-                    if not promptFirstSeenTick then
-                        promptFirstSeenTick = now
-                    end
-                else
-                    promptFirstSeenTick = nil
-                end
+                local omega = sc.hist.angularVel
+                if math.abs(omega) < 65 then return end
 
-                -- Jalur 1: Jarum & Target Sudut terdeteksi secara presisi
-                if sc and sc.needle and sc.needle.Parent then
-                    local curNeedle = readElementAngle(sc.needle, sc.pivotCenter)
-                    local omega = sc.hist.angularVel
-                    if math.abs(omega) >= 55 then
-                        local targetDeg = nil
-                        if sc.target and sc.target.Parent then
-                            local attrDeg = sc.target:GetAttribute("PerfectAngle")
-                                or sc.target:GetAttribute("TargetAngle")
-                                or sc.target:GetAttribute("Angle")
-                                or sc.container:GetAttribute("PerfectAngle")
-                                or sc.container:GetAttribute("TargetAngle")
-                            if type(attrDeg) == "number" then
-                                targetDeg = normalizeAngle360(attrDeg)
-                            else
-                                targetDeg = readElementAngle(sc.target, sc.pivotCenter)
-                            end
-                        end
+                local curNeedle = readElementAngle(sc.needle, sc.pivotCenter)
+                local targetDeg = nil
 
-                        if targetDeg then
-                            local forwardDelta = (omega > 0)
-                                and ((targetDeg - curNeedle) % 360)
-                                or ((curNeedle - targetDeg) % 360)
-
-                            local lookAheadDeg = math.abs(omega) * (math.clamp(frameDt, 0.005, 0.05) + 0.022)
-                            if forwardDelta <= math.max(8.0, lookAheadDeg) or forwardDelta >= 354.0 then
-                                fireSkillCheckSpace()
-                                return
-                            end
-                        end
+                if sc.target and sc.target.Parent then
+                    local attrDeg = sc.target:GetAttribute("PerfectAngle")
+                        or sc.target:GetAttribute("TargetAngle")
+                        or sc.target:GetAttribute("Angle")
+                        or sc.container:GetAttribute("PerfectAngle")
+                        or sc.container:GetAttribute("TargetAngle")
+                    if type(attrDeg) == "number" then
+                        targetDeg = normalizeAngle360(attrDeg)
+                    else
+                        targetDeg = readElementAngle(sc.target, sc.pivotCenter)
                     end
                 end
 
-                -- Jalur 2 (Fallback Otomatis): Jika prompt "Space" muncul namun elemen jarum disembunyikan oleh game
-                if promptFirstSeenTick and (now - promptFirstSeenTick) >= 0.42 and (now - promptFirstSeenTick) <= 0.70 then
-                    fireSkillCheckSpace()
-                    promptFirstSeenTick = now + 5.0
+                if not targetDeg then
+                    if skillCheckStatusLbl and (tick() - lastSkillCheckFire) > 1.0 then
+                        skillCheckStatusLbl.Text = string.format("Status: Jarum terlacak (%.0f°) • Mencari zona putih...", curNeedle)
+                    end
+                    return
+                end
+
+                -- Hitung jarak sudut searah putaran jarum (tidak akan menekan jika jarum masih jauh)
+                local forwardDelta = (omega > 0)
+                    and ((targetDeg - curNeedle) % 360)
+                    or ((curNeedle - targetDeg) % 360)
+
+                -- Kompensasi tepat 1 frame + 14ms sebelum jarum mencapai titik tengah busur putih
+                local leadDeg = math.clamp(math.abs(omega) * (math.clamp(frameDt, 0.005, 0.045) + 0.014), 5.0, 16.0)
+
+                if forwardDelta <= leadDeg or forwardDelta >= 356.5 then
+                    fireSkillCheckSpace(curNeedle, targetDeg)
                 end
             end))
 
@@ -1120,7 +1135,6 @@ local GAME_PROFILES = {
             ctx.AddToggle(ctx.PlayerPage, "Auto Selesaikan Gene (Perfect)", "Otomatis pukul garis putih (Perfect) anti-meledak", false, function(state)
                 autoPerfectGenEnabled = state
                 trackedSkillCheck = nil
-                promptFirstSeenTick = nil
                 table.clear(rotHistory)
                 if skillCheckStatusLbl then
                     skillCheckStatusLbl.Text = state
@@ -1267,7 +1281,6 @@ local GAME_PROFILES = {
                 return false, "Default:Player"
             end
 
-            -- Cache super cepat (0.15s) + invalidasi instan saat Team/Character berubah
             local function getPlayerRoleFast(targetPlr)
                 local now = tick()
                 local cached = roleCache[targetPlr]
@@ -1487,7 +1500,6 @@ local GAME_PROFILES = {
                     lastSafeGroundPos = root.Position
                 end
 
-                -- 1. Equip & Activate Dagger Tool jika ada
                 local daggerTool, isEquipped = findPlayerDaggerTool()
                 if daggerTool then
                     if not isEquipped and parryAutoEquipDagger then
@@ -1500,7 +1512,6 @@ local GAME_PROFILES = {
                     end)
                 end
 
-                -- 2. Trigger RemoteEvent Parry/Dagger/Ability secara langsung
                 local remoteScopes = { char, ReplicatedStorage }
                 for _, scope in ipairs(remoteScopes) do
                     for _, desc in ipairs(scope:GetDescendants()) do
@@ -1517,7 +1528,6 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- 3. Input Fisik sesuai Keybind (E / Q / LMB)
                 local modeCfg = PARRY_KEY_MODES[parryKeyModeIndex] or PARRY_KEY_MODES[1]
                 if modeCfg.KeyCode == nil then
                     sendUniversalKey(Enum.KeyCode.E, 0x45)
@@ -1535,7 +1545,6 @@ local GAME_PROFILES = {
                 return true
             end
 
-            -- Eksekusi langsung 0ms saat sensor animasi/suara/VFX Killer aktif di dalam radius
             local function onKillerAttackSignal(targetPlr, srcLabel)
                 if not autoParryEnabled or not targetPlr or targetPlr == player then return end
 
@@ -1708,7 +1717,6 @@ local GAME_PROFILES = {
                                         local facingDot = kRoot.CFrame.LookVector:Dot(toMeDir)
                                         local approachSpeed = kRoot.AssemblyLinearVelocity:Dot(toMeDir)
 
-                                        -- Lunge Killer langsung terdeteksi sejak kecepatan pendekatan >= 15.5 studs/s
                                         if approachSpeed >= 15.5 and facingDot >= 0.45 then
                                             executeAutoParryDagger(targetPlr.DisplayName, "Lunge")
                                             break
@@ -3325,7 +3333,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v5.2)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v5.3)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -3838,7 +3846,7 @@ selectPlayerTab()
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif v5.2)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v5.3)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -4634,7 +4642,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 3. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v5.2 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v5.3 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
