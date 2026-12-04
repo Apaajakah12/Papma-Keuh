@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v3.7 — PRECISION ROLE ESP & MULTI-GAME SUITE
+    PAPMA KEUH v3.8 — MULTI-GAME SUITE, ROLE & GENERATOR ESP
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -39,6 +39,7 @@ local GAME_PROFILES = {
         PlaceIds = { 83048653078891 },
         GameId = 10769851460,
         IncludeBasic = false,
+        HideAimTab = false,
         BuildCustomFeatures = function(ctx)
             local csSpeedEnabled = false
             local csTargetSpeed = 25
@@ -619,36 +620,40 @@ local GAME_PROFILES = {
         end,
     },
 
-    -- 2. PROFIL BARU: VIOLENCE SURVIVAL (PRECISION BODY-OUTLINE ESP v3.7)
+    -- 2. PROFIL: VIOLENCE PROJECT (ROLE ESP + GENERATOR ESP, TANPA TAB AIM)
     {
         Name = "Violence Project",
         PlaceIds = { 93978595733734 },
         GameId = 6739698191,
         IncludeBasic = true,
+        HideAimTab = true, -- Menghilangkan kategori fitur Aim khusus di Violence Project
         BuildCustomFeatures = function(ctx)
             local espMasterEnabled = false
             local espKillerEnabled = true
             local espPlayerEnabled = true
+            local espGeneratorEnabled = true
             local espShowTag = true
             local espMaxDistance = 500
 
+            -- Palet Warna ESP
             local COLOR_KILLER_FILL = Color3.fromRGB(235, 35, 45)
             local COLOR_KILLER_OUTLINE = Color3.fromRGB(255, 95, 105)
             local COLOR_PLAYER_FILL = Color3.fromRGB(25, 135, 255)
             local COLOR_PLAYER_OUTLINE = Color3.fromRGB(95, 195, 255)
+            local COLOR_GEN_ACTIVE_FILL = Color3.fromRGB(245, 185, 30)
+            local COLOR_GEN_ACTIVE_OUTLINE = Color3.fromRGB(255, 225, 90)
+            local COLOR_GEN_DONE_FILL = Color3.fromRGB(40, 200, 110)
+            local COLOR_GEN_DONE_OUTLINE = Color3.fromRGB(100, 245, 160)
 
-            -- Daftar kata kunci eksklusif Survivor (jika cocok -> dipastikan BUKAN Killer)
             local SURVIVOR_KEYWORDS = {
                 "survivor", "victim", "innocent", "hider", "civilian", "citizen", "escape"
             }
 
-            -- Daftar kata kunci eksklusif Killer
             local KILLER_KEYWORDS = {
                 "killer", "murder", "slasher", "monster", "hunter",
                 "beast", "infected", "stalker", "fiend", "demon", "psycho", "butcher"
             }
 
-            -- Hanya atribut kunci spesifik (mencegah false positive dari kosmetik/UI)
             local ROLE_ATTR_KEYS = {
                 "Role", "TeamRole", "PlayerRole", "GameRole", "Faction", "Class", "CharacterType"
             }
@@ -657,12 +662,14 @@ local GAME_PROFILES = {
                 "IsKiller", "Killer", "IsMurderer", "IsSlasher", "IsMonster"
             }
 
-            -- Hanya senjata khas Killer (tidak menyertakan kata umum seperti "weapon")
             local KILLER_WEAPON_KEYWORDS = {
                 "knife", "machete", "chainsaw", "hatchet", "scythe", "cleaver", "bloody"
             }
 
             local espEntries = {}
+            local genEspEntries = {} -- [Instance] = { Highlight, Billboard, TitleLabel, DistLabel }
+            local cachedGenerators = {}
+            local lastGenScanTime = 0
 
             local function matchesAny(str, list)
                 if type(str) ~= "string" or str == "" then return false end
@@ -675,12 +682,12 @@ local GAME_PROFILES = {
                 return false
             end
 
-            -- Detektor Peran Presisi Tinggi (Anti-False Positive)
-            -- Mengembalikan: isKiller (boolean), reason (string)
+            -- ======================================================
+            -- DETEKTOR PERAN KILLER VS PLAYER (ANTI-FALSE POSITIVE)
+            -- ======================================================
             local function classifyPlayerRole(targetPlr)
                 if not targetPlr then return false, "None" end
 
-                -- LAPISAN 1: Cek Team Resmi
                 if targetPlr.Team then
                     local tName = targetPlr.Team.Name
                     if matchesAny(tName, SURVIVOR_KEYWORDS) then
@@ -689,14 +696,12 @@ local GAME_PROFILES = {
                     if matchesAny(tName, KILLER_KEYWORDS) then
                         return true, "Team:" .. tName
                     end
-                    -- Cek warna tim merah terang vs biru (jika pakai TeamColor tanpa nama eksplisit)
                     local tc = targetPlr.TeamColor.Color
                     if tc.R > 0.75 and tc.G < 0.30 and tc.B < 0.30 then
                         return true, "TeamColor:Red"
                     end
                 end
 
-                -- LAPISAN 2: Cek Atribut Spesifik pada Player & Character (bukan PlayerGui!)
                 local sources = { targetPlr, targetPlr.Character }
                 for _, obj in ipairs(sources) do
                     if obj then
@@ -723,7 +728,6 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- LAPISAN 3: Cek leaderstats & folder data langsung di bawah Player (di luar PlayerGui/PlayerScripts)
                 for _, child in ipairs(targetPlr:GetChildren()) do
                     if not child:IsA("PlayerGui") and not child:IsA("PlayerScripts") and not child:IsA("Backpack") and not child:IsA("StarterGear") then
                         for _, sub in ipairs(child:GetDescendants()) do
@@ -741,10 +745,8 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- LAPISAN 4: Cek Ciri Khas Karakter / Rig Killer (TerrorRadius / Stain / Senjata Khas)
                 local char = targetPlr.Character
                 if char then
-                    -- Banyak game tipe Violence memberi Part/Light bernama TerrorRadius / Stain / RedStain pada Killer
                     for _, desc in ipairs(char:GetDescendants()) do
                         local n = desc.Name:lower()
                         if n == "terrorradius" or n == "redstain" or n == "killerlight" or n == "stain" then
@@ -752,7 +754,6 @@ local GAME_PROFILES = {
                         end
                     end
 
-                    -- Cek Tool aktif yang dipegang di tangan (Character)
                     for _, item in ipairs(char:GetChildren()) do
                         if item:IsA("Tool") and matchesAny(item.Name, KILLER_WEAPON_KEYWORDS) then
                             return true, "HandTool:" .. item.Name
@@ -760,7 +761,6 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- Cek Backpack hanya untuk senjata khas Killer yang spesifik
                 local backpack = targetPlr:FindFirstChild("Backpack")
                 if backpack then
                     for _, item in ipairs(backpack:GetChildren()) do
@@ -770,21 +770,148 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- Default: Player / Survivor (Biru)
                 return false, "Default:Player"
             end
 
+            -- ======================================================
+            -- DETEKTOR & CACHE GENERATOR MAP
+            -- ======================================================
+            local function isGeneratorName(name)
+                if type(name) ~= "string" then return false end
+                local lower = name:lower()
+                if lower:find("generator", 1, true) then
+                    return true
+                end
+                -- Cocokkan "gen" sebagai kata/token terpisah (misal: "Gen1", "Gen_02", "MainGen")
+                if lower == "gen" or lower:match("^gen[%d_%-%s]") or lower:match("[%d_%-%s]gen$") or lower:match("[%d_%-%s]gen[%d_%-%s]") then
+                    return true
+                end
+                return false
+            end
+
+            local function getGeneratorAnchorPart(genObj)
+                if genObj:IsA("BasePart") then
+                    return genObj
+                elseif genObj:IsA("Model") then
+                    if genObj.PrimaryPart and genObj.PrimaryPart:IsA("BasePart") then
+                        return genObj.PrimaryPart
+                    end
+                    local bestPart = nil
+                    local maxVol = 0
+                    for _, d in ipairs(genObj:GetDescendants()) do
+                        if d:IsA("BasePart") then
+                            local vol = d.Size.X * d.Size.Y * d.Size.Z
+                            if vol > maxVol then
+                                maxVol = vol
+                                bestPart = d
+                            end
+                        end
+                    end
+                    return bestPart
+                end
+                return nil
+            end
+
+            local function getGeneratorProgressState(genObj)
+                -- Cek atribut progres pada model generator
+                local doneAttrs = { "Repaired", "IsRepaired", "Completed", "IsCompleted", "Fixed", "Done", "Powered" }
+                for _, attr in ipairs(doneAttrs) do
+                    if genObj:GetAttribute(attr) == true then
+                        return true, 100
+                    end
+                end
+
+                local numAttrs = { "Progress", "RepairProgress", "Percent", "Percentage", "Charge", "Value" }
+                for _, attr in ipairs(numAttrs) do
+                    local v = genObj:GetAttribute(attr)
+                    if type(v) == "number" then
+                        local maxV = genObj:GetAttribute("MaxProgress") or genObj:GetAttribute("MaxCharge") or (v <= 1 and 1 or 100)
+                        local pct = math.clamp(math.floor((v / math.max(0.001, maxV)) * 100 + 0.5), 0, 100)
+                        return pct >= 100, pct
+                    end
+                end
+
+                -- Cek ValueObject di dalam generator
+                for _, desc in ipairs(genObj:GetDescendants()) do
+                    if desc:IsA("BoolValue") and matchesAny(desc.Name, { "repaired", "completed", "fixed", "done", "powered" }) then
+                        if desc.Value == true then
+                            return true, 100
+                        end
+                    elseif (desc:IsA("NumberValue") or desc:IsA("IntValue")) and matchesAny(desc.Name, { "progress", "repair", "percent", "charge" }) then
+                        local v = desc.Value
+                        local pct = (v <= 1 and v > 0) and math.floor(v * 100 + 0.5) or math.clamp(math.floor(v + 0.5), 0, 100)
+                        return pct >= 100, pct
+                    end
+                end
+
+                return false, nil
+            end
+
+            local function scanWorkspaceGenerators()
+                lastGenScanTime = tick()
+                local found = {}
+                local visited = {}
+
+                for _, desc in ipairs(workspace:GetDescendants()) do
+                    if desc:IsA("Model") and not visited[desc] and isGeneratorName(desc.Name) then
+                        -- Pastikan bukan bagian dari karakter pemain
+                        local isPlayerChar = false
+                        for _, plr in ipairs(Players:GetPlayers()) do
+                            if plr.Character and (desc == plr.Character or desc:IsDescendantOf(plr.Character)) then
+                                isPlayerChar = true
+                                break
+                            end
+                        end
+
+                        -- Hindari model anak di dalam generator induk yang sudah tercatat
+                        local ancestorGen = desc.Parent
+                        while ancestorGen and ancestorGen ~= workspace do
+                            if ancestorGen:IsA("Model") and isGeneratorName(ancestorGen.Name) then
+                                isPlayerChar = true
+                                break
+                            end
+                            ancestorGen = ancestorGen.Parent
+                        end
+
+                        if not isPlayerChar then
+                            local anchor = getGeneratorAnchorPart(desc)
+                            if anchor then
+                                visited[desc] = true
+                                table.insert(found, desc)
+                            end
+                        end
+                    end
+                end
+
+                cachedGenerators = found
+            end
+
+            -- ======================================================
+            -- PEMBERSIH & PEMBUAT VISUAL ESP (PLAYER & GENERATOR)
+            -- ======================================================
             local function destroyEspForPlayer(targetPlr)
                 local entry = espEntries[targetPlr]
                 if entry then
-                    if entry.Highlight and entry.Highlight.Parent then
-                        entry.Highlight:Destroy()
-                    end
-                    if entry.Billboard and entry.Billboard.Parent then
-                        entry.Billboard:Destroy()
-                    end
+                    if entry.Highlight and entry.Highlight.Parent then entry.Highlight:Destroy() end
+                    if entry.Billboard and entry.Billboard.Parent then entry.Billboard:Destroy() end
                     espEntries[targetPlr] = nil
                 end
+            end
+
+            local function destroyEspForGenerator(genObj)
+                local entry = genEspEntries[genObj]
+                if entry then
+                    if entry.Highlight and entry.Highlight.Parent then entry.Highlight:Destroy() end
+                    if entry.Billboard and entry.Billboard.Parent then entry.Billboard:Destroy() end
+                    genEspEntries[genObj] = nil
+                end
+            end
+
+            local function clearAllGeneratorEsp()
+                for genObj in pairs(genEspEntries) do
+                    destroyEspForGenerator(genObj)
+                end
+                table.clear(genEspEntries)
             end
 
             local function clearAllEsp()
@@ -792,6 +919,7 @@ local GAME_PROFILES = {
                     destroyEspForPlayer(plr)
                 end
                 table.clear(espEntries)
+                clearAllGeneratorEsp()
             end
 
             local function getOrCreateEspEntry(targetPlr, char, headOrRoot)
@@ -851,8 +979,79 @@ local GAME_PROFILES = {
                 return entry
             end
 
+            local function getOrCreateGenEspEntry(genObj, anchorPart)
+                local entry = genEspEntries[genObj]
+                if not entry then
+                    entry = {}
+                    genEspEntries[genObj] = entry
+                end
+
+                if not entry.Highlight or not entry.Highlight.Parent or entry.Highlight.Adornee ~= genObj then
+                    if entry.Highlight then entry.Highlight:Destroy() end
+                    local hl = Instance.new("Highlight")
+                    hl.Name = "PK_GenESP"
+                    hl.Adornee = genObj
+                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                    hl.FillTransparency = 0.58
+                    hl.OutlineTransparency = 0.0
+                    hl.Enabled = false
+                    hl.Parent = genObj
+                    entry.Highlight = hl
+                end
+
+                if not entry.Billboard or not entry.Billboard.Parent or entry.Billboard.Adornee ~= anchorPart then
+                    if entry.Billboard then entry.Billboard:Destroy() end
+                    local bb = Instance.new("BillboardGui")
+                    bb.Name = "PK_GenTagESP"
+                    bb.Adornee = anchorPart
+                    bb.Size = UDim2.new(0, 140, 0, 30)
+                    bb.StudsOffset = Vector3.new(0, 3.0, 0)
+                    bb.AlwaysOnTop = true
+                    bb.Enabled = false
+                    bb.Parent = anchorPart
+
+                    local titleLbl = Instance.new("TextLabel", bb)
+                    titleLbl.Size = UDim2.new(1, 0, 0, 14)
+                    titleLbl.BackgroundTransparency = 1
+                    titleLbl.Font = Enum.Font.GothamBlack
+                    titleLbl.TextSize = 10.5
+                    titleLbl.TextStrokeTransparency = 0.35
+                    titleLbl.Text = "[GENERATOR]"
+
+                    local distLbl = Instance.new("TextLabel", bb)
+                    distLbl.Position = UDim2.new(0, 0, 0, 14)
+                    distLbl.Size = UDim2.new(1, 0, 0, 13)
+                    distLbl.BackgroundTransparency = 1
+                    distLbl.Font = Enum.Font.GothamBold
+                    distLbl.TextSize = 9
+                    distLbl.TextColor3 = Color3.fromRGB(235, 240, 248)
+                    distLbl.TextStrokeTransparency = 0.4
+                    distLbl.Text = "0 studs"
+
+                    entry.Billboard = bb
+                    entry.TitleLabel = titleLbl
+                    entry.DistLabel = distLbl
+                end
+
+                return entry
+            end
+
             ctx.TrackConnection(Players.PlayerRemoving:Connect(function(leavingPlr)
                 destroyEspForPlayer(leavingPlr)
+            end))
+
+            ctx.TrackConnection(workspace.DescendantAdded:Connect(function(desc)
+                if espMasterEnabled and espGeneratorEnabled and desc:IsA("Model") and isGeneratorName(desc.Name) then
+                    if tick() - lastGenScanTime >= 1.2 then
+                        task.defer(scanWorkspaceGenerators)
+                    end
+                end
+            end))
+
+            ctx.TrackConnection(workspace.DescendantRemoving:Connect(function(desc)
+                if genEspEntries[desc] then
+                    destroyEspForGenerator(desc)
+                end
             end))
 
             ctx.RegisterCleanup(function()
@@ -860,6 +1059,7 @@ local GAME_PROFILES = {
                 clearAllEsp()
             end)
 
+            -- Loop Utama Pembaruan ESP (Player, Killer & Generator)
             local espAcc = 0
             ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
                 espAcc += dt
@@ -876,6 +1076,7 @@ local GAME_PROFILES = {
                 local cam = workspace.CurrentCamera
                 local originPos = (localRoot and localRoot.Position) or (cam and cam.CFrame.Position)
 
+                -- 1. Update ESP Killer & Player
                 for _, targetPlr in ipairs(Players:GetPlayers()) do
                     if targetPlr ~= player then
                         local char = targetPlr.Character
@@ -915,31 +1116,113 @@ local GAME_PROFILES = {
                         end
                     end
                 end
+
+                -- 2. Update ESP Generator
+                if not espGeneratorEnabled or not originPos then
+                    clearAllGeneratorEsp()
+                else
+                    if #cachedGenerators == 0 or (tick() - lastGenScanTime >= 4.0) then
+                        scanWorkspaceGenerators()
+                    end
+
+                    -- Urutkan generator terdekat dan batasi maksimal 12 Highlight agar tidak menghabiskan kuota 31 Highlight Roblox
+                    local candidates = {}
+                    for i = #cachedGenerators, 1, -1 do
+                        local genObj = cachedGenerators[i]
+                        if not genObj or not genObj.Parent then
+                            destroyEspForGenerator(genObj)
+                            table.remove(cachedGenerators, i)
+                        else
+                            local anchor = getGeneratorAnchorPart(genObj)
+                            if anchor then
+                                local dist = (anchor.Position - originPos).Magnitude
+                                if dist <= espMaxDistance then
+                                    table.insert(candidates, { obj = genObj, anchor = anchor, dist = dist })
+                                else
+                                    destroyEspForGenerator(genObj)
+                                end
+                            else
+                                destroyEspForGenerator(genObj)
+                            end
+                        end
+                    end
+
+                    table.sort(candidates, function(a, b)
+                        return a.dist < b.dist
+                    end)
+
+                    local activeSet = {}
+                    local limit = math.min(#candidates, 12)
+                    for idx = 1, limit do
+                        local item = candidates[idx]
+                        local genObj = item.obj
+                        activeSet[genObj] = true
+
+                        local entry = getOrCreateGenEspEntry(genObj, item.anchor)
+                        local isDone, pct = getGeneratorProgressState(genObj)
+
+                        entry.Highlight.FillColor = isDone and COLOR_GEN_DONE_FILL or COLOR_GEN_ACTIVE_FILL
+                        entry.Highlight.OutlineColor = isDone and COLOR_GEN_DONE_OUTLINE or COLOR_GEN_ACTIVE_OUTLINE
+                        entry.Highlight.Enabled = true
+
+                        if espShowTag then
+                            entry.TitleLabel.TextColor3 = isDone and COLOR_GEN_DONE_OUTLINE or COLOR_GEN_ACTIVE_OUTLINE
+                            if isDone then
+                                entry.TitleLabel.Text = "[GENERATOR • DONE]"
+                            elseif pct ~= nil then
+                                entry.TitleLabel.Text = string.format("[GENERATOR • %d%%]", pct)
+                            else
+                                entry.TitleLabel.Text = "[GENERATOR]"
+                            end
+                            entry.DistLabel.Text = string.format("%.0f studs", item.dist)
+                            entry.Billboard.Enabled = true
+                        else
+                            entry.Billboard.Enabled = false
+                        end
+                    end
+
+                    for genObj in pairs(genEspEntries) do
+                        if not activeSet[genObj] then
+                            destroyEspForGenerator(genObj)
+                        end
+                    end
+                end
             end))
 
             -- ======================================================
-            -- TAB KHUSUS ESP DI SIDEBAR
+            -- TAB KHUSUS ESP DI SIDEBAR (TANPA TAB AIM)
             -- ======================================================
             local espPage = ctx.CreateTab("ESP", "👁️", 2)
 
-            ctx.AddSectionHeader(espPage, "Body-Outline ESP • Violence")
+            ctx.AddSectionHeader(espPage, "Body & Object ESP • Violence")
 
-            ctx.AddToggle(espPage, "Aktifkan ESP Tubuh", "Sorot bentuk tubuh Killer & Player tembus dinding", false, function(state)
+            ctx.AddToggle(espPage, "Aktifkan ESP", "Nyalakan seluruh ESP (Killer, Player & Generator)", false, function(state)
                 espMasterEnabled = state
-                if not state then
+                if state then
+                    scanWorkspaceGenerators()
+                else
                     clearAllEsp()
                 end
             end)
 
-            ctx.AddToggle(espPage, "ESP Killer (Merah)", "Tampilkan outline tubuh Killer berwarna merah", true, function(state)
+            ctx.AddToggle(espPage, "ESP Killer (Merah)", "Sorot bentuk tubuh Killer berwarna merah", true, function(state)
                 espKillerEnabled = state
             end)
 
-            ctx.AddToggle(espPage, "ESP Player (Biru)", "Tampilkan outline tubuh Player/Survivor berwarna biru", true, function(state)
+            ctx.AddToggle(espPage, "ESP Player (Biru)", "Sorot bentuk tubuh Player/Survivor berwarna biru", true, function(state)
                 espPlayerEnabled = state
             end)
 
-            ctx.AddToggle(espPage, "Label Nama & Jarak", "Tampilkan peran [KILLER]/[PLAYER] dan jarak", true, function(state)
+            ctx.AddToggle(espPage, "ESP Generator (Kuning/Hijau)", "Sorot seluruh Generator map & status perbaikan", true, function(state)
+                espGeneratorEnabled = state
+                if state and espMasterEnabled then
+                    scanWorkspaceGenerators()
+                elseif not state then
+                    clearAllGeneratorEsp()
+                end
+            end)
+
+            ctx.AddToggle(espPage, "Label Nama & Jarak", "Tampilkan peran, progres generator, dan jarak", true, function(state)
                 espShowTag = state
             end)
 
@@ -950,15 +1233,16 @@ local GAME_PROFILES = {
             end)
 
             local diagBtn, diagSub
-            diagBtn, diagSub = ctx.AddActionButton(espPage, "Cek Struktur Role Game", "Tampilkan Team & Attribute pemain ke Console (F9)", "INSPECT", ctx.Theme.AccentDark, function()
+            diagBtn, diagSub = ctx.AddActionButton(espPage, "Cek Role & Generator", "Scan ulang generator & cetak role ke Console (F9)", "INSPECT", ctx.Theme.AccentDark, function()
+                scanWorkspaceGenerators()
                 local summary = {}
                 for _, plr in ipairs(Players:GetPlayers()) do
                     local isK, reason = classifyPlayerRole(plr)
                     local tName = plr.Team and plr.Team.Name or "NoTeam"
-                    local msg = string.format("[%s] Team=%s | Role=%s (%s)", plr.Name, tName, isK and "KILLER" or "PLAYER", reason)
-                    print("[Papma Keuh ESP Debug]", msg)
+                    print(string.format("[Papma Keuh ESP] [%s] Team=%s | Role=%s (%s)", plr.Name, tName, isK and "KILLER" or "PLAYER", reason))
                     table.insert(summary, string.format("%s:%s", plr.Name, isK and "K" or "P"))
                 end
+                table.insert(summary, string.format("Gen:%d", #cachedGenerators))
                 if diagSub then
                     diagSub.Text = table.concat(summary, " • ")
                 end
@@ -1414,7 +1698,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.7)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.8)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -1659,6 +1943,17 @@ local function createTab(name, icon, order)
 
     tabBtn.MouseButton1Click:Connect(selectThisTab)
     return page, selectThisTab
+end
+
+local function removeTab(name)
+    local tData = tabs[name]
+    if not tData then return end
+    if tData.btn and tData.btn.Parent then tData.btn:Destroy() end
+    if tData.page and tData.page.Parent then tData.page:Destroy() end
+    tabs[name] = nil
+    if activeTabName == name then
+        activeTabName = nil
+    end
 end
 
 local function addSectionHeader(parent, text)
@@ -1907,15 +2202,17 @@ end
 -- ==========================================================
 -- PEMBUATAN KATEGORI SIDEBAR UTAMA
 -- ==========================================================
+local hideAimForProfile = activeGameProfile and (activeGameProfile.HideAimTab == true)
+
 local playerPage, selectPlayerTab = createTab("Player", "👤", 1)
-local aimPage = createTab("Aim", "🎯", 3)
+local aimPage = not hideAimForProfile and createTab("Aim", "🎯", 3) or nil
 local settingsPage = createTab("Settings", "⚙️", 4)
 local infoPage = createTab("Info", "ℹ️", 5)
 
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif v3.7)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v3.8)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -2132,6 +2429,7 @@ if activeGameProfile and type(activeGameProfile.BuildCustomFeatures) == "functio
         SettingsPage = settingsPage,
         InfoPage = infoPage,
         CreateTab = createTab,
+        RemoveTab = removeTab,
         AddSectionHeader = addSectionHeader,
         AddInfoBanner = addInfoBanner,
         AddToggle = addToggle,
@@ -2549,15 +2847,17 @@ trackConnection(UserInputService.InputBegan:Connect(function(input, gameProcesse
 end))
 
 -- ----------------------------------------------------------
--- 2. KATEGORI: AIM (FORMALITAS)
+-- 2. KATEGORI: AIM (FORMALITAS — DIHILANGKAN JIKA HIDEAIMTAB)
 -- ----------------------------------------------------------
-addSectionHeader(aimPage, "Modul Tempur (Formalitas)")
-addInfoBanner(aimPage, "Tampilan formalitas saja (tanpa kode fungsi tempur).", THEME.AccentDark)
+if aimPage then
+    addSectionHeader(aimPage, "Modul Tempur (Formalitas)")
+    addInfoBanner(aimPage, "Tampilan formalitas saja (tanpa kode fungsi tempur).", THEME.AccentDark)
 
-addToggle(aimPage, "Aim Assist", "Placeholder UI — Non-aktif", false, nil)
-addToggle(aimPage, "FOV Circle", "Placeholder UI — Non-aktif", false, nil)
-addToggle(aimPage, "Team Check", "Placeholder UI — Non-aktif", true, nil)
-addSlider(aimPage, "Smoothness", 1, 10, 5, "LVL", nil)
+    addToggle(aimPage, "Aim Assist", "Placeholder UI — Non-aktif", false, nil)
+    addToggle(aimPage, "FOV Circle", "Placeholder UI — Non-aktif", false, nil)
+    addToggle(aimPage, "Team Check", "Placeholder UI — Non-aktif", true, nil)
+    addSlider(aimPage, "Smoothness", 1, 10, 5, "LVL", nil)
+end
 
 -- ----------------------------------------------------------
 -- 3. KATEGORI: SETTINGS
@@ -2782,7 +3082,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v3.7 • Precision Role ESP & Multi-Game Suite\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v3.8 • Multi-Game Suite, Role & Generator ESP\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
