@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v3.6 — MULTI-GAME PROFILE & BODY-OUTLINE ESP
+    PAPMA KEUH v3.7 — PRECISION ROLE ESP & MULTI-GAME SUITE
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -619,38 +619,53 @@ local GAME_PROFILES = {
         end,
     },
 
-    -- 2. PROFIL BARU: VIOLENCE SURVIVAL (BODY-OUTLINE ESP PLAYER & KILLER)
+    -- 2. PROFIL BARU: VIOLENCE SURVIVAL (PRECISION BODY-OUTLINE ESP v3.7)
     {
         Name = "Violence Project",
         PlaceIds = { 93978595733734 },
         GameId = 6739698191,
-        IncludeBasic = true, -- Pertahankan seluruh fitur Basic Mode tanpa mengubah apapun
+        IncludeBasic = true,
         BuildCustomFeatures = function(ctx)
             local espMasterEnabled = false
             local espKillerEnabled = true
             local espPlayerEnabled = true
             local espShowTag = true
-            local espMaxDistance = 500 -- Jarak maksimal dalam Studs
+            local espMaxDistance = 500
 
             local COLOR_KILLER_FILL = Color3.fromRGB(235, 35, 45)
             local COLOR_KILLER_OUTLINE = Color3.fromRGB(255, 95, 105)
             local COLOR_PLAYER_FILL = Color3.fromRGB(25, 135, 255)
             local COLOR_PLAYER_OUTLINE = Color3.fromRGB(95, 195, 255)
 
+            -- Daftar kata kunci eksklusif Survivor (jika cocok -> dipastikan BUKAN Killer)
+            local SURVIVOR_KEYWORDS = {
+                "survivor", "victim", "innocent", "hider", "civilian", "citizen", "escape"
+            }
+
+            -- Daftar kata kunci eksklusif Killer
             local KILLER_KEYWORDS = {
                 "killer", "murder", "slasher", "monster", "hunter",
-                "beast", "infected", "stalker", "fiend", "demon", "psycho"
+                "beast", "infected", "stalker", "fiend", "demon", "psycho", "butcher"
             }
 
-            local WEAPON_KEYWORDS = {
-                "knife", "machete", "chainsaw", "axe", "hatchet",
-                "scythe", "cleaver", "blade", "weapon", "claw"
+            -- Hanya atribut kunci spesifik (mencegah false positive dari kosmetik/UI)
+            local ROLE_ATTR_KEYS = {
+                "Role", "TeamRole", "PlayerRole", "GameRole", "Faction", "Class", "CharacterType"
             }
 
-            local espEntries = {} -- [Player] = { Highlight = Highlight, Billboard = BillboardGui, DistLabel = TextLabel, RoleLabel = TextLabel }
+            local BOOL_KILLER_KEYS = {
+                "IsKiller", "Killer", "IsMurderer", "IsSlasher", "IsMonster"
+            }
 
-            local function containsKeyword(str, list)
-                if type(str) ~= "string" then return false end
+            -- Hanya senjata khas Killer (tidak menyertakan kata umum seperti "weapon")
+            local KILLER_WEAPON_KEYWORDS = {
+                "knife", "machete", "chainsaw", "hatchet", "scythe", "cleaver", "bloody"
+            }
+
+            local espEntries = {}
+
+            local function matchesAny(str, list)
+                if type(str) ~= "string" or str == "" then return false end
                 local lower = str:lower()
                 for _, kw in ipairs(list) do
                     if lower:find(kw, 1, true) then
@@ -660,57 +675,103 @@ local GAME_PROFILES = {
                 return false
             end
 
-            -- Multi-layer Role Detector (Team -> Attributes -> ValueObjects -> Weapon/Rig)
-            local function isTargetKiller(targetPlr)
-                if not targetPlr then return false end
+            -- Detektor Peran Presisi Tinggi (Anti-False Positive)
+            -- Mengembalikan: isKiller (boolean), reason (string)
+            local function classifyPlayerRole(targetPlr)
+                if not targetPlr then return false, "None" end
 
-                -- 1. Cek Team
-                if targetPlr.Team and containsKeyword(targetPlr.Team.Name, KILLER_KEYWORDS) then
-                    return true
-                end
-
-                -- 2. Cek Player Attributes
-                for attrName, attrVal in pairs(targetPlr:GetAttributes()) do
-                    if containsKeyword(attrName, KILLER_KEYWORDS) and attrVal == true then
-                        return true
+                -- LAPISAN 1: Cek Team Resmi
+                if targetPlr.Team then
+                    local tName = targetPlr.Team.Name
+                    if matchesAny(tName, SURVIVOR_KEYWORDS) then
+                        return false, "Team:" .. tName
                     end
-                    if type(attrVal) == "string" and containsKeyword(attrVal, KILLER_KEYWORDS) then
-                        return true
+                    if matchesAny(tName, KILLER_KEYWORDS) then
+                        return true, "Team:" .. tName
                     end
-                end
-
-                -- 3. Cek ValueObjects di Player (Role / Team / Status)
-                for _, child in ipairs(targetPlr:GetDescendants()) do
-                    if child:IsA("StringValue") and containsKeyword(child.Value, KILLER_KEYWORDS) then
-                        return true
-                    elseif child:IsA("BoolValue") and containsKeyword(child.Name, KILLER_KEYWORDS) and child.Value == true then
-                        return true
+                    -- Cek warna tim merah terang vs biru (jika pakai TeamColor tanpa nama eksplisit)
+                    local tc = targetPlr.TeamColor.Color
+                    if tc.R > 0.75 and tc.G < 0.30 and tc.B < 0.30 then
+                        return true, "TeamColor:Red"
                     end
                 end
 
-                -- 4. Cek Senjata / Rig Khusus pada Character & Backpack
-                local char = targetPlr.Character
-                if char then
-                    if containsKeyword(char.Name, KILLER_KEYWORDS) then
-                        return true
-                    end
-                    for _, item in ipairs(char:GetChildren()) do
-                        if item:IsA("Tool") and containsKeyword(item.Name, WEAPON_KEYWORDS) then
-                            return true
+                -- LAPISAN 2: Cek Atribut Spesifik pada Player & Character (bukan PlayerGui!)
+                local sources = { targetPlr, targetPlr.Character }
+                for _, obj in ipairs(sources) do
+                    if obj then
+                        for _, key in ipairs(ROLE_ATTR_KEYS) do
+                            local val = obj:GetAttribute(key)
+                            if type(val) == "string" then
+                                if matchesAny(val, SURVIVOR_KEYWORDS) then
+                                    return false, "Attr:" .. key .. "=" .. val
+                                end
+                                if matchesAny(val, KILLER_KEYWORDS) then
+                                    return true, "Attr:" .. key .. "=" .. val
+                                end
+                            end
+                        end
+
+                        for _, bKey in ipairs(BOOL_KILLER_KEYS) do
+                            local bVal = obj:GetAttribute(bKey)
+                            if bVal == true then
+                                return true, "Attr:" .. bKey .. "=true"
+                            elseif bVal == false then
+                                return false, "Attr:" .. bKey .. "=false"
+                            end
                         end
                     end
                 end
 
+                -- LAPISAN 3: Cek leaderstats & folder data langsung di bawah Player (di luar PlayerGui/PlayerScripts)
+                for _, child in ipairs(targetPlr:GetChildren()) do
+                    if not child:IsA("PlayerGui") and not child:IsA("PlayerScripts") and not child:IsA("Backpack") and not child:IsA("StarterGear") then
+                        for _, sub in ipairs(child:GetDescendants()) do
+                            if sub:IsA("StringValue") and (sub.Name == "Role" or sub.Name == "Team" or sub.Name == "Status") then
+                                if matchesAny(sub.Value, SURVIVOR_KEYWORDS) then
+                                    return false, "Val:" .. sub.Value
+                                end
+                                if matchesAny(sub.Value, KILLER_KEYWORDS) then
+                                    return true, "Val:" .. sub.Value
+                                end
+                            elseif sub:IsA("BoolValue") and matchesAny(sub.Name, BOOL_KILLER_KEYS) then
+                                return sub.Value == true, "Bool:" .. sub.Name
+                            end
+                        end
+                    end
+                end
+
+                -- LAPISAN 4: Cek Ciri Khas Karakter / Rig Killer (TerrorRadius / Stain / Senjata Khas)
+                local char = targetPlr.Character
+                if char then
+                    -- Banyak game tipe Violence memberi Part/Light bernama TerrorRadius / Stain / RedStain pada Killer
+                    for _, desc in ipairs(char:GetDescendants()) do
+                        local n = desc.Name:lower()
+                        if n == "terrorradius" or n == "redstain" or n == "killerlight" or n == "stain" then
+                            return true, "CharObj:" .. desc.Name
+                        end
+                    end
+
+                    -- Cek Tool aktif yang dipegang di tangan (Character)
+                    for _, item in ipairs(char:GetChildren()) do
+                        if item:IsA("Tool") and matchesAny(item.Name, KILLER_WEAPON_KEYWORDS) then
+                            return true, "HandTool:" .. item.Name
+                        end
+                    end
+                end
+
+                -- Cek Backpack hanya untuk senjata khas Killer yang spesifik
                 local backpack = targetPlr:FindFirstChild("Backpack")
                 if backpack then
                     for _, item in ipairs(backpack:GetChildren()) do
-                        if item:IsA("Tool") and containsKeyword(item.Name, WEAPON_KEYWORDS) then
-                            return true
+                        if item:IsA("Tool") and matchesAny(item.Name, KILLER_WEAPON_KEYWORDS) then
+                            return true, "BagTool:" .. item.Name
                         end
                     end
                 end
 
-                return false
+                -- Default: Player / Survivor (Biru)
+                return false, "Default:Player"
             end
 
             local function destroyEspForPlayer(targetPlr)
@@ -740,7 +801,6 @@ local GAME_PROFILES = {
                     espEntries[targetPlr] = entry
                 end
 
-                -- Highlight mengikuti lekuk & bentuk tubuh karakter (Chams + Body Outline)
                 if not entry.Highlight or not entry.Highlight.Parent or entry.Highlight.Adornee ~= char then
                     if entry.Highlight then entry.Highlight:Destroy() end
                     local hl = Instance.new("Highlight")
@@ -754,13 +814,12 @@ local GAME_PROFILES = {
                     entry.Highlight = hl
                 end
 
-                -- Tag Nama, Peran & Jarak Real-time
                 if not entry.Billboard or not entry.Billboard.Parent or entry.Billboard.Adornee ~= headOrRoot then
                     if entry.Billboard then entry.Billboard:Destroy() end
                     local bb = Instance.new("BillboardGui")
                     bb.Name = "PK_TagESP"
                     bb.Adornee = headOrRoot
-                    bb.Size = UDim2.new(0, 140, 0, 32)
+                    bb.Size = UDim2.new(0, 150, 0, 32)
                     bb.StudsOffset = Vector3.new(0, 2.6, 0)
                     bb.AlwaysOnTop = true
                     bb.Enabled = false
@@ -782,7 +841,7 @@ local GAME_PROFILES = {
                     distLbl.TextSize = 9.5
                     distLbl.TextColor3 = Color3.fromRGB(235, 240, 248)
                     distLbl.TextStrokeTransparency = 0.4
-                    distLbl.Text = "0m"
+                    distLbl.Text = "0 studs"
 
                     entry.Billboard = bb
                     entry.RoleLabel = roleLbl
@@ -801,11 +860,10 @@ local GAME_PROFILES = {
                 clearAllEsp()
             end)
 
-            -- Loop Pembaruan ESP & Distance Culling (Optimal & Hemat Slot Highlight)
             local espAcc = 0
             ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
                 espAcc += dt
-                if espAcc < 0.08 then return end -- Refresh ~12.5 FPS (ringan & responsif)
+                if espAcc < 0.08 then return end
                 espAcc = 0
 
                 if not espMasterEnabled then
@@ -828,10 +886,9 @@ local GAME_PROFILES = {
                             destroyEspForPlayer(targetPlr)
                         else
                             local distance = (root.Position - originPos).Magnitude
-                            local killerRole = isTargetKiller(targetPlr)
+                            local killerRole = classifyPlayerRole(targetPlr)
                             local roleAllowed = (killerRole and espKillerEnabled) or ((not killerRole) and espPlayerEnabled)
 
-                            -- Cek batas jarak dari slider GUI
                             if roleAllowed and distance <= espMaxDistance then
                                 local anchorPart = char:FindFirstChild("Head") or root
                                 local entry = getOrCreateEspEntry(targetPlr, char, anchorPart)
@@ -853,7 +910,6 @@ local GAME_PROFILES = {
                                     entry.Billboard.Enabled = false
                                 end
                             else
-                                -- Di luar jarak batas atau filter dimatikan: bebaskan slot Highlight
                                 destroyEspForPlayer(targetPlr)
                             end
                         end
@@ -862,7 +918,7 @@ local GAME_PROFILES = {
             end))
 
             -- ======================================================
-            -- TAB KHUSUS ESP DI SIDEBAR (HANYA UNTUK GAME INI)
+            -- TAB KHUSUS ESP DI SIDEBAR
             -- ======================================================
             local espPage = ctx.CreateTab("ESP", "👁️", 2)
 
@@ -887,10 +943,25 @@ local GAME_PROFILES = {
                 espShowTag = state
             end)
 
-            ctx.AddSectionHeader(espPage, "Pengaturan Jarak Deteksi")
+            ctx.AddSectionHeader(espPage, "Pengaturan Jarak & Diagnostik")
 
             ctx.AddSlider(espPage, "Batas Jarak ESP", 50, 2000, 500, "STUDS", function(val)
                 espMaxDistance = val
+            end)
+
+            local diagBtn, diagSub
+            diagBtn, diagSub = ctx.AddActionButton(espPage, "Cek Struktur Role Game", "Tampilkan Team & Attribute pemain ke Console (F9)", "INSPECT", ctx.Theme.AccentDark, function()
+                local summary = {}
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    local isK, reason = classifyPlayerRole(plr)
+                    local tName = plr.Team and plr.Team.Name or "NoTeam"
+                    local msg = string.format("[%s] Team=%s | Role=%s (%s)", plr.Name, tName, isK and "KILLER" or "PLAYER", reason)
+                    print("[Papma Keuh ESP Debug]", msg)
+                    table.insert(summary, string.format("%s:%s", plr.Name, isK and "K" or "P"))
+                end
+                if diagSub then
+                    diagSub.Text = table.concat(summary, " • ")
+                end
             end)
         end,
     },
@@ -1343,7 +1414,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.6)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v3.7)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -1844,7 +1915,7 @@ local infoPage = createTab("Info", "ℹ️", 5)
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v3.7)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -2711,7 +2782,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v3.6 • Multi-Game Profile & Body-Outline ESP\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v3.7 • Precision Role ESP & Multi-Game Suite\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
