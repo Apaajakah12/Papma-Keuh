@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v4.4 — DEDUP GATE ESP, GEOMETRIC AUTO-PERFECT & SMOOTH RUN
+    PAPMA KEUH v4.5 — ANTI-GUI WIPE PROTECTION & CLEAN MENU
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -40,6 +40,65 @@ for _, inst in ipairs(workspace:GetDescendants()) do
 end
 
 -- ==========================================================
+-- PROTEKSI ANTI-GUI WIPE (GETHUI -> COREGUI -> PLAYERGUI)
+-- ==========================================================
+local function resolveSafeGuiParent()
+    -- 1. Prioritas Utama: gethui() (Tersembunyi penuh dari skrip anti-cheat game)
+    local okHui, hui = pcall(function()
+        if type(gethui) == "function" then
+            return gethui()
+        end
+        return nil
+    end)
+    if okHui and typeof(hui) == "Instance" then
+        return hui
+    end
+
+    -- 2. Prioritas Kedua: CoreGui (Di luar jangkauan LocalScript game)
+    local okCore, coreGui = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if okCore and typeof(coreGui) == "Instance" then
+        local testProbe = Instance.new("Folder")
+        local canParent = pcall(function()
+            testProbe.Parent = coreGui
+        end)
+        pcall(function() testProbe:Destroy() end)
+        if canParent then
+            return coreGui
+        end
+    end
+
+    -- 3. Fallback Terakhir: PlayerGui
+    return playerGui
+end
+
+local function protectAndMountGui(guiInstance)
+    pcall(function()
+        if type(syn) == "table" and type(syn.protect_gui) == "function" then
+            syn.protect_gui(guiInstance)
+        elseif type(protectgui) == "function" then
+            protectgui(guiInstance)
+        end
+    end)
+
+    local safeParent = resolveSafeGuiParent()
+    local existing = safeParent:FindFirstChild(guiInstance.Name)
+    if existing and existing ~= guiInstance then
+        pcall(function() existing:Destroy() end)
+    end
+    if playerGui ~= safeParent then
+        local pgOld = playerGui:FindFirstChild(guiInstance.Name)
+        if pgOld and pgOld ~= guiInstance then
+            pcall(function() pgOld:Destroy() end)
+        end
+    end
+
+    guiInstance.Parent = safeParent
+    return safeParent
+end
+
+-- ==========================================================
 -- KONFIGURASI KEAMANAN (PASSWORD: COLLAPS2026)
 -- ==========================================================
 local KEY_BYTES = {105, 101, 102, 102, 107, 122, 121, 24, 26, 24, 28}
@@ -64,7 +123,6 @@ local GAME_PROFILES = {
         PlaceIds = { 83048653078891 },
         GameId = 10769851460,
         IncludeBasic = false,
-        HideAimTab = false,
         BuildCustomFeatures = function(ctx)
             local csSpeedEnabled = false
             local csTargetSpeed = 25
@@ -651,7 +709,6 @@ local GAME_PROFILES = {
         PlaceIds = { 93978595733734 },
         GameId = 6739698191,
         IncludeBasic = true,
-        HideAimTab = true,
         BuildCustomFeatures = function(ctx)
             -- ======================================================
             -- MODUL PLAYER: AUTO SELESAIKAN GENERATOR (PERFECT / WHITE LINE)
@@ -661,7 +718,7 @@ local GAME_PROFILES = {
             local lastSkillCheckFire = 0
             local prevNeedleAngle = nil
             local prevNeedleTime = 0
-            local rotSnapshot = {} -- melacak objek GuiObject yang sedang berputar aktif
+            local rotSnapshot = {}
             local cachedSkillCheckRef = nil
 
             local function isWhiteLikeColor(col)
@@ -704,7 +761,6 @@ local GAME_PROFILES = {
                 if (now - lastSkillCheckFire) < 0.25 then return end
                 lastSkillCheckFire = now
 
-                -- Jalur 1: VirtualInputManager
                 if VirtualInputManager then
                     pcall(function()
                         VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
@@ -716,7 +772,6 @@ local GAME_PROFILES = {
                     end)
                 end
 
-                -- Jalur 2: Executor keypress / keyrelease (VK_SPACE = 0x20)
                 pcall(function()
                     if keypress then
                         keypress(0x20)
@@ -731,7 +786,6 @@ local GAME_PROFILES = {
                 end
             end
 
-            -- Detektor Geometris & Warna Tanpa Ketergantungan Nama GUI
             local function resolveActiveSkillCheckUI()
                 if cachedSkillCheckRef and cachedSkillCheckRef.needle and cachedSkillCheckRef.needle.Parent then
                     if isGuiChainVisible(cachedSkillCheckRef.needle) then
@@ -850,18 +904,15 @@ local GAME_PROFILES = {
                     return normalizeAngle360(attrPerfect)
                 end
 
-                -- Cek apakah elemen garis putih ditempatkan melalui koordinat radial di sekitar pusat lingkaran
                 local nCenter = scRef.needle.AbsolutePosition + (scRef.needle.AbsoluteSize * 0.5)
                 local tCenter = target.AbsolutePosition + (target.AbsoluteSize * 0.5)
                 local radialVec = tCenter - nCenter
 
                 if radialVec.Magnitude > 14 then
-                    -- Konversi vektor layar (X kanan, Y bawah) ke sudut rotasi Roblox (0° = atas, searah jarum jam)
                     local deg = math.deg(math.atan2(radialVec.Y, radialVec.X)) + 90
                     return normalizeAngle360(deg)
                 end
 
-                -- Jika elemen menggunakan properti Rotation langsung dari titik pusat yang sama
                 local rot = target.Rotation
                 local tLower = target.Name:lower()
                 if tLower:find("zone", 1, true) and not tLower:find("perfect", 1, true) then
@@ -911,7 +962,6 @@ local GAME_PROFILES = {
                 end
             end))
 
-            -- Tambahkan menu khusus Generator ke kategori PLAYER (tanpa Auto Interact)
             ctx.AddSectionHeader(ctx.PlayerPage, "Generator Automation • Violence Project")
 
             ctx.AddToggle(ctx.PlayerPage, "Auto Selesaikan Gene (Perfect)", "Otomatis pukul garis putih (Perfect) tanpa gagal", false, function(state)
@@ -1434,14 +1484,13 @@ local GAME_PROFILES = {
                         local foundLevers = {}
                         local visitedGens = {}
                         local visitedLeverParts = {}
-                        local registeredLeverPositions = {} -- Mencegah double teks pada 1 tuas!
+                        local registeredLeverPositions = {}
 
                         local function registerGateLever(leverTarget, anchorPart, stateSource)
                             if not leverTarget or not anchorPart then return end
                             if visitedLeverParts[leverTarget] or visitedLeverParts[anchorPart] then return end
                             if isInLobbyHierarchy(anchorPart) then return end
 
-                            -- Spatial Proximity Check: Jika sudah ada tuas terdaftar dalam radius < 8 studs, gabungkan!
                             local pos = anchorPart.Position
                             for _, existingPos in ipairs(registeredLeverPositions) do
                                 if (existingPos - pos).Magnitude < 8.0 then
@@ -2149,16 +2198,30 @@ local function detectGameProfile()
     return nil
 end
 
-if playerGui:FindFirstChild("PapmaKeuhModern") then
-    playerGui.PapmaKeuhModern:Destroy()
-end
-
+local isShuttingDown = false
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "PapmaKeuhModern"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = playerGui
+local mountedParent = protectAndMountGui(screenGui)
+
+-- Watchdog Anti-Wipe: Jika anti-cheat game membuang/menghapus ScreenGui dari PlayerGui,
+-- pindahkan otomatis ke container aman (gethui / CoreGui) selama skrip tidak di-Unload.
+screenGui.AncestryChanged:Connect(function(_, newParent)
+    if isShuttingDown then return end
+    if newParent == nil or newParent == playerGui then
+        task.defer(function()
+            if isShuttingDown or not screenGui then return end
+            local fallbackSafe = resolveSafeGuiParent()
+            if fallbackSafe ~= playerGui and screenGui.Parent ~= fallbackSafe then
+                pcall(function()
+                    screenGui.Parent = fallbackSafe
+                end)
+            end
+        end)
+    end
+end)
 
 local activeConnections = {}
 local function trackConnection(conn)
@@ -2458,6 +2521,7 @@ local function awaitPasswordValidation()
     end
 
     if closedManually then
+        isShuttingDown = true
         setCursorOverride(false)
         cleanupAllConnections()
         if screenGui and screenGui.Parent then
@@ -2575,7 +2639,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.4)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.5)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -2782,10 +2846,10 @@ local function createTab(name, icon, order)
     page.Visible = false
 
     local pagePad = Instance.new("UIPadding", page)
-    pagePad.PaddingTop = UDim.new(0, 10)
-    pagePad.PaddingBottom = UDim.new(0, 12)
-    pagePad.PaddingLeft = UDim.new(0, 11)
-    pagePad.PaddingRight = UDim.new(0, 11)
+    pagePad.PaddingTop = UDim2.new(0, 10)
+    pagePad.PaddingBottom = UDim2.new(0, 12)
+    pagePad.PaddingLeft = UDim2.new(0, 11)
+    pagePad.PaddingRight = UDim2.new(0, 11)
 
     local pageLayout = Instance.new("UIListLayout", page)
     pageLayout.Padding = UDim.new(0, 6)
@@ -3077,19 +3141,16 @@ local function addActionButton(parent, title, subtitle, btnLabel, btnColor, call
 end
 
 -- ==========================================================
--- PEMBUATAN KATEGORI SIDEBAR UTAMA
+-- PEMBUATAN KATEGORI SIDEBAR UTAMA (TANPA KATEGORI AIM)
 -- ==========================================================
-local hideAimForProfile = activeGameProfile and (activeGameProfile.HideAimTab == true)
-
 local playerPage, selectPlayerTab = createTab("Player", "👤", 1)
-local aimPage = not hideAimForProfile and createTab("Aim", "🎯", 3) or nil
-local settingsPage = createTab("Settings", "⚙️", 4)
-local infoPage = createTab("Info", "ℹ️", 5)
+local settingsPage = createTab("Settings", "⚙️", 3)
+local infoPage = createTab("Info", "ℹ️", 4)
 
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.4)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.5)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -3103,7 +3164,7 @@ else
 end
 
 -- ==========================================================
--- VARIABEL KONTROL BASIC MODE (ANTI-RUBBERBAND SPEED v4.4)
+-- VARIABEL KONTROL BASIC MODE
 -- ==========================================================
 local speedEnabled = false
 local safeSpeedLimitEnabled = true
@@ -3302,7 +3363,6 @@ if activeGameProfile and type(activeGameProfile.BuildCustomFeatures) == "functio
         Player = player,
         Theme = THEME,
         PlayerPage = playerPage,
-        AimPage = aimPage,
         SettingsPage = settingsPage,
         InfoPage = infoPage,
         CreateTab = createTab,
@@ -3325,7 +3385,7 @@ if activeGameProfile and type(activeGameProfile.BuildCustomFeatures) == "functio
 end
 
 -- ==========================================================
--- 1. FITUR BASIC: PLAYER (ANTI-RUBBERBAND SMOOTH VELOCITY v4.4)
+-- 1. FITUR BASIC: PLAYER (ANTI-RUBBERBAND SMOOTH VELOCITY)
 -- ==========================================================
 local shouldLoadBasic = (not activeGameProfile) or (activeGameProfile.IncludeBasic ~= false)
 
@@ -3357,12 +3417,10 @@ if shouldLoadBasic then
         if flatMove.Magnitude <= 0.001 then return end
         local unitDir = flatMove.Unit
 
-        -- Selaraskan kecepatan via fisika velocity dengan batas aman server (<= 22.5 WS)
         local targetSpd = safeSpeedLimitEnabled and math.min(customWalkSpeed, 22.5) or customWalkSpeed
         local currentVel = root.AssemblyLinearVelocity
         local horizontalVel = Vector3.new(currentVel.X, 0, currentVel.Z)
 
-        -- Terapkan akselerasi bertahap (lerp) agar tidak ada lonjakan impuls yang memicu rollback
         local desiredVel = unitDir * targetSpd
         local blended = horizontalVel:Lerp(desiredVel, 0.35)
         root.AssemblyLinearVelocity = Vector3.new(blended.X, currentVel.Y, blended.Z)
@@ -3726,20 +3784,7 @@ trackConnection(UserInputService.InputBegan:Connect(function(input, gameProcesse
 end))
 
 -- ----------------------------------------------------------
--- 2. KATEGORI: AIM (FORMALITAS — DIHILANGKAN JIKA HIDEAIMTAB)
--- ----------------------------------------------------------
-if aimPage then
-    addSectionHeader(aimPage, "Modul Tempur (Formalitas)")
-    addInfoBanner(aimPage, "Tampilan formalitas saja (tanpa kode fungsi tempur).", THEME.AccentDark)
-
-    addToggle(aimPage, "Aim Assist", "Placeholder UI — Non-aktif", false, nil)
-    addToggle(aimPage, "FOV Circle", "Placeholder UI — Non-aktif", false, nil)
-    addToggle(aimPage, "Team Check", "Placeholder UI — Non-aktif", true, nil)
-    addSlider(aimPage, "Smoothness", 1, 10, 5, "LVL", nil)
-end
-
--- ----------------------------------------------------------
--- 3. KATEGORI: SETTINGS
+-- 2. KATEGORI: SETTINGS (TANPA FITUR EXECUTOR)
 -- ----------------------------------------------------------
 addSectionHeader(settingsPage, "Utilitas Sistem")
 
@@ -3756,68 +3801,8 @@ trackConnection(player.Idled:Connect(function()
     end
 end))
 
-addSectionHeader(settingsPage, "Executor")
-
-local execCard = Instance.new("Frame", settingsPage)
-execCard.Size = UDim2.new(1, 0, 0, 58)
-execCard.BackgroundColor3 = THEME.BgCard
-execCard.BorderSizePixel = 0
-Instance.new("UICorner", execCard).CornerRadius = UDim.new(0, 7)
-local execStroke = Instance.new("UIStroke", execCard)
-execStroke.Color = THEME.Border
-execStroke.Thickness = 0.8
-
-local execLbl = Instance.new("TextLabel", execCard)
-execLbl.Position = UDim2.new(0, 10, 0, 5)
-execLbl.Size = UDim2.new(1, -20, 0, 13)
-execLbl.BackgroundTransparency = 1
-execLbl.Text = "Jalankan Loadstring / Kode"
-execLbl.TextColor3 = THEME.TextPrimary
-execLbl.TextXAlignment = Enum.TextXAlignment.Left
-execLbl.Font = Enum.Font.GothamBold
-execLbl.TextSize = 10
-
-local codeBox = Instance.new("TextBox", execCard)
-codeBox.Position = UDim2.new(0, 10, 0, 23)
-codeBox.Size = UDim2.new(1, -76, 0, 26)
-codeBox.BackgroundColor3 = THEME.BgInput
-codeBox.PlaceholderText = "Tempel kode..."
-codeBox.Text = ""
-codeBox.TextColor3 = THEME.TextPrimary
-codeBox.Font = Enum.Font.Code
-codeBox.TextSize = 9.5
-codeBox.ClearTextOnFocus = false
-Instance.new("UICorner", codeBox).CornerRadius = UDim.new(0, 5)
-
-local runBtn = Instance.new("TextButton", execCard)
-runBtn.Position = UDim2.new(1, -60, 0, 23)
-runBtn.Size = UDim2.new(0, 50, 0, 26)
-runBtn.BackgroundColor3 = THEME.Accent
-runBtn.Text = "RUN"
-runBtn.TextColor3 = Color3.fromRGB(10, 14, 20)
-runBtn.Font = Enum.Font.GothamBlack
-runBtn.TextSize = 10
-Instance.new("UICorner", runBtn).CornerRadius = UDim.new(0, 5)
-
-runBtn.MouseButton1Click:Connect(function()
-    if codeBox.Text ~= "" then
-        local loader = loadstring or load
-        if not loader then return end
-        local fn, compileErr = loader(codeBox.Text)
-        if fn then
-            task.spawn(function()
-                local ok, runtimeErr = pcall(fn)
-                if not ok then
-                    warn("[Papma Keuh Runtime Error]:", runtimeErr)
-                end
-            end)
-        else
-            warn("[Papma Keuh Syntax Error]:", compileErr)
-        end
-    end
-end)
-
 local function shutdownAndCleanup()
+    isShuttingDown = true
     speedEnabled = false
     infJumpEnabled = false
     antiAfkEnabled = false
@@ -3958,10 +3943,10 @@ end)
 addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI", "UNLOAD", THEME.Danger, openConfirmDialog)
 
 -- ----------------------------------------------------------
--- 4. KATEGORI: INFO
+-- 3. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v4.4 • Dedup Gate ESP, Geometric Auto-Perfect & Smooth Run\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v4.5 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
