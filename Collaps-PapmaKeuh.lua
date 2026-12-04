@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v4.3 — ANTI-RUBBERBAND SPEED & AUTO PERFECT GEN
+    PAPMA KEUH v4.4 — DEDUP GATE ESP, GEOMETRIC AUTO-PERFECT & SMOOTH RUN
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -645,7 +645,7 @@ local GAME_PROFILES = {
         end,
     },
 
-    -- 2. PROFIL: VIOLENCE PROJECT (AUTO PERFECT GEN + ZERO-STUTTER ESP)
+    -- 2. PROFIL: VIOLENCE PROJECT (DEDUP GATE ESP + GEOMETRIC AUTO-PERFECT)
     {
         Name = "Violence Project",
         PlaceIds = { 93978595733734 },
@@ -657,25 +657,21 @@ local GAME_PROFILES = {
             -- MODUL PLAYER: AUTO SELESAIKAN GENERATOR (PERFECT / WHITE LINE)
             -- ======================================================
             local autoPerfectGenEnabled = false
-            local autoHoldRepairEnabled = false
             local skillCheckStatusLbl = nil
             local lastSkillCheckFire = 0
             local prevNeedleAngle = nil
             local prevNeedleTime = 0
+            local rotSnapshot = {} -- melacak objek GuiObject yang sedang berputar aktif
             local cachedSkillCheckRef = nil
-
-            local SKILLCHECK_GUI_KEYWORDS = {
-                "skillcheck", "skill_check", "qte", "minigame", "repair", "generator", "check"
-            }
 
             local function isWhiteLikeColor(col)
                 if typeof(col) ~= "Color3" then return false end
-                return col.R >= 0.82 and col.G >= 0.82 and col.B >= 0.82
+                return col.R >= 0.80 and col.G >= 0.80 and col.B >= 0.80
             end
 
             local function isRedLikeColor(col)
                 if typeof(col) ~= "Color3" then return false end
-                return col.R >= 0.65 and col.G <= 0.38 and col.B <= 0.38
+                return col.R >= 0.60 and col.G <= 0.42 and col.B <= 0.42
             end
 
             local function normalizeAngle360(deg)
@@ -690,11 +686,25 @@ local GAME_PROFILES = {
                 return diff
             end
 
+            local function isGuiChainVisible(guiObj)
+                local cur = guiObj
+                while cur and cur ~= playerGui do
+                    if cur:IsA("ScreenGui") and not cur.Enabled then
+                        return false
+                    elseif cur:IsA("GuiObject") and not cur.Visible then
+                        return false
+                    end
+                    cur = cur.Parent
+                end
+                return true
+            end
+
             local function triggerSpaceSkillCheck()
                 local now = tick()
-                if (now - lastSkillCheckFire) < 0.22 then return end
+                if (now - lastSkillCheckFire) < 0.25 then return end
                 lastSkillCheckFire = now
 
+                -- Jalur 1: VirtualInputManager
                 if VirtualInputManager then
                     pcall(function()
                         VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
@@ -706,117 +716,131 @@ local GAME_PROFILES = {
                     end)
                 end
 
+                -- Jalur 2: Executor keypress / keyrelease (VK_SPACE = 0x20)
+                pcall(function()
+                    if keypress then
+                        keypress(0x20)
+                        task.delay(0.03, function()
+                            if keyrelease then keyrelease(0x20) end
+                        end)
+                    end
+                end)
+
                 if skillCheckStatusLbl then
                     skillCheckStatusLbl.Text = "Status: ✓ Perfect Skill Check (Garis Putih) Tereksekusi!"
                 end
             end
 
-            -- Analisis struktur UI Skill Check secara dinamis
+            -- Detektor Geometris & Warna Tanpa Ketergantungan Nama GUI
             local function resolveActiveSkillCheckUI()
-                if cachedSkillCheckRef and cachedSkillCheckRef.root and cachedSkillCheckRef.root.Parent then
-                    local r = cachedSkillCheckRef.root
-                    local visible = r:IsA("LayerCollector") and r.Enabled or (r:IsA("GuiObject") and r.Visible)
-                    if visible and cachedSkillCheckRef.needle and cachedSkillCheckRef.needle.Parent then
+                if cachedSkillCheckRef and cachedSkillCheckRef.needle and cachedSkillCheckRef.needle.Parent then
+                    if isGuiChainVisible(cachedSkillCheckRef.needle) then
                         return cachedSkillCheckRef
                     end
                 end
                 cachedSkillCheckRef = nil
 
+                local activeRotators = {}
+                local whiteCandidates = {}
+
                 for _, gui in ipairs(playerGui:GetChildren()) do
                     if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "PapmaKeuhModern" then
-                        local gLower = gui.Name:lower()
-                        local hasKeyword = false
-                        for _, kw in ipairs(SKILLCHECK_GUI_KEYWORDS) do
-                            if gLower:find(kw, 1, true) then
-                                hasKeyword = true
-                                break
-                            end
-                        end
-
-                        local needleObj = nil
-                        local perfectObj = nil
-                        local zoneObj = nil
-                        local containerObj = nil
-
                         for _, desc in ipairs(gui:GetDescendants()) do
                             if desc:IsA("GuiObject") and desc.Visible then
-                                local nLower = desc.Name:lower()
-                                if not hasKeyword then
-                                    for _, kw in ipairs(SKILLCHECK_GUI_KEYWORDS) do
-                                        if nLower:find(kw, 1, true) then
-                                            hasKeyword = true
-                                            break
-                                        end
-                                    end
-                                end
+                                local rot = desc.Rotation
+                                local prevR = rotSnapshot[desc]
+                                rotSnapshot[desc] = rot
 
-                                if nLower:find("needle", 1, true)
+                                local nLower = desc.Name:lower()
+                                local isNamedNeedle = nLower:find("needle", 1, true)
                                     or nLower:find("pointer", 1, true)
                                     or nLower:find("cursor", 1, true)
                                     or nLower:find("spinner", 1, true)
                                     or nLower:find("hand", 1, true)
-                                    or nLower:find("indicator", 1, true) then
-                                    needleObj = desc
-                                elseif nLower:find("perfect", 1, true)
+                                    or nLower:find("line", 1, true)
+
+                                local isActivelyRotating = (prevR ~= nil and math.abs(rot - prevR) > 0.25)
+                                local bgCol = desc.BackgroundColor3
+                                local imgCol = desc:IsA("ImageLabel") and desc.ImageColor3 or bgCol
+                                local hasRedTint = (desc.BackgroundTransparency < 0.85 and isRedLikeColor(bgCol))
+                                    or (desc:IsA("ImageLabel") and desc.ImageTransparency < 0.85 and isRedLikeColor(imgCol))
+
+                                if isActivelyRotating or (isNamedNeedle and hasRedTint) then
+                                    table.insert(activeRotators, {
+                                        obj = desc,
+                                        gui = gui,
+                                        score = (isActivelyRotating and 10 or 0) + (hasRedTint and 5 or 0) + (isNamedNeedle and 3 or 0)
+                                    })
+                                end
+
+                                local isNamedPerfect = nLower:find("perfect", 1, true)
                                     or nLower:find("great", 1, true)
                                     or nLower:find("white", 1, true)
                                     or nLower:find("crit", 1, true)
-                                    or nLower:find("bonus", 1, true) then
-                                    perfectObj = desc
-                                elseif nLower:find("zone", 1, true)
+                                    or nLower:find("bonus", 1, true)
+                                    or nLower:find("zone", 1, true)
                                     or nLower:find("target", 1, true)
-                                    or nLower:find("success", 1, true)
-                                    or nLower:find("safe", 1, true) then
-                                    zoneObj = desc
-                                end
 
-                                -- Deteksi berbasis warna & rotasi sesuai tampilan UI lingkaran
-                                if not needleObj and desc.Rotation ~= 0 then
-                                    local bgCol = desc.BackgroundColor3
-                                    local imgCol = desc:IsA("ImageLabel") and desc.ImageColor3 or bgCol
-                                    if (desc.BackgroundTransparency < 0.8 and isRedLikeColor(bgCol))
-                                        or (desc:IsA("ImageLabel") and desc.ImageTransparency < 0.8 and isRedLikeColor(imgCol)) then
-                                        needleObj = desc
-                                    end
-                                end
+                                local hasWhiteTint = (desc.BackgroundTransparency < 0.65 and isWhiteLikeColor(bgCol))
+                                    or (desc:IsA("ImageLabel") and desc.ImageTransparency < 0.65 and isWhiteLikeColor(imgCol))
 
-                                if not perfectObj then
-                                    local bgCol = desc.BackgroundColor3
-                                    local imgCol = desc:IsA("ImageLabel") and desc.ImageColor3 or bgCol
-                                    if (desc.BackgroundTransparency < 0.5 and isWhiteLikeColor(bgCol))
-                                        or (desc:IsA("ImageLabel") and desc.ImageTransparency < 0.5 and isWhiteLikeColor(imgCol)) then
-                                        local sz = desc.AbsoluteSize
-                                        if sz.X > 2 and sz.Y > 2 and sz.X < 180 and sz.Y < 180 then
-                                            perfectObj = desc
-                                        end
-                                    end
+                                local sz = desc.AbsoluteSize
+                                if (isNamedPerfect or hasWhiteTint) and sz.X >= 2 and sz.Y >= 2 and sz.X <= 220 and sz.Y <= 220 then
+                                    table.insert(whiteCandidates, {
+                                        obj = desc,
+                                        gui = gui,
+                                        isNamedPerfect = isNamedPerfect,
+                                        hasWhiteTint = hasWhiteTint,
+                                    })
                                 end
                             end
                         end
+                    end
+                end
 
-                        if hasKeyword and needleObj and (perfectObj or zoneObj) then
-                            containerObj = needleObj.Parent or gui
-                            cachedSkillCheckRef = {
-                                root = gui,
-                                container = containerObj,
-                                needle = needleObj,
-                                perfect = perfectObj,
-                                zone = zoneObj,
-                            }
-                            return cachedSkillCheckRef
+                if #activeRotators == 0 or #whiteCandidates == 0 then
+                    return nil
+                end
+
+                table.sort(activeRotators, function(a, b) return a.score > b.score end)
+                local bestRot = activeRotators[1]
+                local needleObj = bestRot.obj
+                local needleCenter = needleObj.AbsolutePosition + (needleObj.AbsoluteSize * 0.5)
+
+                local bestPerfect = nil
+                local bestPerfectScore = -1
+
+                for _, wc in ipairs(whiteCandidates) do
+                    if wc.gui == bestRot.gui and wc.obj ~= needleObj then
+                        local wCenter = wc.obj.AbsolutePosition + (wc.obj.AbsoluteSize * 0.5)
+                        local distFromCenter = (wCenter - needleCenter).Magnitude
+                        if distFromCenter <= 260 then
+                            local sc = (wc.isNamedPerfect and 8 or 0) + (wc.hasWhiteTint and 6 or 0)
+                            if sc > bestPerfectScore then
+                                bestPerfectScore = sc
+                                bestPerfect = wc.obj
+                            end
                         end
                     end
+                end
+
+                if needleObj and bestPerfect then
+                    cachedSkillCheckRef = {
+                        root = bestRot.gui,
+                        container = needleObj.Parent or bestRot.gui,
+                        needle = needleObj,
+                        perfect = bestPerfect,
+                    }
+                    return cachedSkillCheckRef
                 end
 
                 return nil
             end
 
-            -- Hitung sudut pusat target garis putih (Perfect)
             local function computePerfectTargetAngle(scRef)
-                local target = scRef.perfect or scRef.zone
+                local target = scRef.perfect
                 if not target or not target.Parent then return nil end
 
-                -- Cek atribut sudut eksplisit jika disediakan oleh game
                 local attrPerfect = target:GetAttribute("PerfectAngle")
                     or target:GetAttribute("TargetAngle")
                     or target:GetAttribute("Angle")
@@ -826,36 +850,32 @@ local GAME_PROFILES = {
                     return normalizeAngle360(attrPerfect)
                 end
 
-                -- Jika ada PerfectZone tersendiri, gunakan rotasi pusatnya
-                if scRef.perfect and scRef.perfect ~= scRef.zone then
-                    local rot = scRef.perfect.Rotation
-                    -- Jika posisi elemen di-offset secara radial di dalam lingkaran (tanpa Rotation)
-                    if math.abs(rot) < 0.01 and scRef.container and scRef.container:IsA("GuiObject") then
-                        local cPos = scRef.container.AbsolutePosition + (scRef.container.AbsoluteSize * 0.5)
-                        local tPos = scRef.perfect.AbsolutePosition + (scRef.perfect.AbsoluteSize * 0.5)
-                        local delta = tPos - cPos
-                        if delta.Magnitude > 5 then
-                            local deg = math.deg(math.atan2(delta.Y, delta.X)) + 90
-                            return normalizeAngle360(deg)
-                        end
-                    end
-                    return normalizeAngle360(rot)
+                -- Cek apakah elemen garis putih ditempatkan melalui koordinat radial di sekitar pusat lingkaran
+                local nCenter = scRef.needle.AbsolutePosition + (scRef.needle.AbsoluteSize * 0.5)
+                local tCenter = target.AbsolutePosition + (target.AbsoluteSize * 0.5)
+                local radialVec = tCenter - nCenter
+
+                if radialVec.Magnitude > 14 then
+                    -- Konversi vektor layar (X kanan, Y bawah) ke sudut rotasi Roblox (0° = atas, searah jarum jam)
+                    local deg = math.deg(math.atan2(radialVec.Y, radialVec.X)) + 90
+                    return normalizeAngle360(deg)
                 end
 
-                -- Jika hanya ada 1 busur zona hitam+putih, garis putih berada di ujung kanan (searah jarum jam)
-                if scRef.zone then
-                    local baseRot = scRef.zone.Rotation
-                    local arcSpan = scRef.zone:GetAttribute("Span") or scRef.zone:GetAttribute("SizeAngle") or 28
-                    return normalizeAngle360(baseRot + (arcSpan * 0.42))
+                -- Jika elemen menggunakan properti Rotation langsung dari titik pusat yang sama
+                local rot = target.Rotation
+                local tLower = target.Name:lower()
+                if tLower:find("zone", 1, true) and not tLower:find("perfect", 1, true) then
+                    local arcSpan = target:GetAttribute("Span") or target:GetAttribute("SizeAngle") or 26
+                    return normalizeAngle360(rot + (arcSpan * 0.42))
                 end
 
-                return nil
+                return normalizeAngle360(rot)
             end
 
-            -- Loop presisi tinggi pada RenderStepped untuk memukul garis putih tepat waktu
             ctx.TrackConnection(RunService.RenderStepped:Connect(function()
                 if not autoPerfectGenEnabled then
                     prevNeedleAngle = nil
+                    table.clear(rotSnapshot)
                     return
                 end
 
@@ -870,7 +890,7 @@ local GAME_PROFILES = {
                 local targetAngle = computePerfectTargetAngle(scRef)
                 if not targetAngle then return end
 
-                local angularSpeed = 240 -- estimasi default derajat/detik searah jarum jam
+                local angularSpeed = 240
                 if prevNeedleAngle ~= nil and (now - prevNeedleTime) > 0 and (now - prevNeedleTime) < 0.25 then
                     local dt = now - prevNeedleTime
                     local deltaDeg = angularDiffSigned(curNeedle, prevNeedleAngle)
@@ -881,80 +901,41 @@ local GAME_PROFILES = {
                 prevNeedleAngle = curNeedle
                 prevNeedleTime = now
 
-                -- Prediksi sudut jarum pada 1 frame berikutnya (~16ms) agar mendarat tepat di garis putih
-                local leadCompensation = angularSpeed * 0.016
+                local leadCompensation = angularSpeed * 0.018
                 local predictedNeedle = normalizeAngle360(curNeedle + leadCompensation)
                 local diffNow = angularDiffSigned(targetAngle, curNeedle)
                 local diffPred = angularDiffSigned(targetAngle, predictedNeedle)
 
-                -- Picu tepat saat jarum melintasi atau berada dalam ±5.5 derajat dari garis putih
-                if math.abs(diffNow) <= 5.5 or (diffNow > 0 and diffPred <= 0 and math.abs(diffNow) <= 18) then
+                if math.abs(diffNow) <= 6.5 or (diffNow > 0 and diffPred <= 0 and math.abs(diffNow) <= 22) then
                     triggerSpaceSkillCheck()
                 end
             end))
 
-            -- Auto Hold Interaksi Generator saat mendekati generator
-            local holdAcc = 0
-            ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
-                if not autoHoldRepairEnabled then return end
-                holdAcc += dt
-                if holdAcc < 0.25 then return end
-                holdAcc = 0
-
-                local char = player.Character
-                local root = char and char:FindFirstChild("HumanoidRootPart")
-                if not root then return end
-
-                for _, desc in ipairs(workspace:GetDescendants()) do
-                    if desc:IsA("ProximityPrompt") and desc.Enabled then
-                        local fullText = (desc.ActionText .. " " .. desc.ObjectText .. " " .. desc.Name):lower()
-                        if fullText:find("repair", 1, true) or fullText:find("gen", 1, true) or fullText:find("fix", 1, true) then
-                            local parentPart = desc.Parent
-                            if parentPart and parentPart:IsA("Attachment") then
-                                parentPart = parentPart.Parent
-                            end
-                            if parentPart and parentPart:IsA("BasePart") then
-                                local dist = (parentPart.Position - root.Position).Magnitude
-                                if dist <= (desc.MaxActivationDistance + 2) then
-                                    pcall(function()
-                                        if fireproximityprompt then
-                                            fireproximityprompt(desc)
-                                        end
-                                    end)
-                                end
-                            end
-                        end
-                    end
-                end
-            end))
-
-            -- Tambahkan menu khusus Generator ke kategori PLAYER
+            -- Tambahkan menu khusus Generator ke kategori PLAYER (tanpa Auto Interact)
             ctx.AddSectionHeader(ctx.PlayerPage, "Generator Automation • Violence Project")
 
             ctx.AddToggle(ctx.PlayerPage, "Auto Selesaikan Gene (Perfect)", "Otomatis pukul garis putih (Perfect) tanpa gagal", false, function(state)
                 autoPerfectGenEnabled = state
                 prevNeedleAngle = nil
+                cachedSkillCheckRef = nil
+                table.clear(rotSnapshot)
                 if skillCheckStatusLbl then
                     skillCheckStatusLbl.Text = state
-                        and "Status: Aktif • Menunggu Skill Check generator..."
+                        and "Status: Aktif • Menunggu lingkaran Skill Check..."
                         or "Status: Non-aktif"
                 end
             end)
 
-            ctx.AddToggle(ctx.PlayerPage, "Auto Interact / Repair Gene", "Otomatis menahan interaksi saat berada di dekat generator", false, function(state)
-                autoHoldRepairEnabled = state
-            end)
-
             local _, scSub = ctx.AddInfoBanner(
                 ctx.PlayerPage,
-                "Status: Non-aktif • Aktifkan untuk auto Perfect (garis putih).",
+                "Status: Non-aktif • Aktifkan untuk auto pukul garis putih.",
                 ctx.Theme.AccentDark,
                 ctx.Theme.TextMuted
             )
             skillCheckStatusLbl = scSub
 
             -- ======================================================
-            -- MODUL ESP: ZERO-STUTTER + GEN 100% GREEN + RANGE TOGGLE
+            -- MODUL ESP: DEDUP TUAS GATE + ZERO-STUTTER + GEN 100% GREEN
             -- ======================================================
             local espMasterEnabled = false
             local espKillerEnabled = true
@@ -1453,14 +1434,26 @@ local GAME_PROFILES = {
                         local foundLevers = {}
                         local visitedGens = {}
                         local visitedLeverParts = {}
+                        local registeredLeverPositions = {} -- Mencegah double teks pada 1 tuas!
 
                         local function registerGateLever(leverTarget, anchorPart, stateSource)
                             if not leverTarget or not anchorPart then return end
                             if visitedLeverParts[leverTarget] or visitedLeverParts[anchorPart] then return end
                             if isInLobbyHierarchy(anchorPart) then return end
 
+                            -- Spatial Proximity Check: Jika sudah ada tuas terdaftar dalam radius < 8 studs, gabungkan!
+                            local pos = anchorPart.Position
+                            for _, existingPos in ipairs(registeredLeverPositions) do
+                                if (existingPos - pos).Magnitude < 8.0 then
+                                    visitedLeverParts[leverTarget] = true
+                                    visitedLeverParts[anchorPart] = true
+                                    return
+                                end
+                            end
+
                             visitedLeverParts[leverTarget] = true
                             visitedLeverParts[anchorPart] = true
+                            table.insert(registeredLeverPositions, pos)
                             table.insert(foundLevers, buildGateLeverCacheItem(leverTarget, anchorPart, stateSource))
                         end
 
@@ -1799,9 +1792,9 @@ local GAME_PROFILES = {
             ctx.RegisterCleanup(function()
                 espMasterEnabled = false
                 autoPerfectGenEnabled = false
-                autoHoldRepairEnabled = false
                 clearAllEsp()
                 table.clear(roleCache)
+                table.clear(rotSnapshot)
             end)
 
             local espAcc = 0
@@ -2582,7 +2575,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.3)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.4)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -3096,7 +3089,7 @@ local infoPage = createTab("Info", "ℹ️", 5)
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.3)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.4)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -3110,11 +3103,11 @@ else
 end
 
 -- ==========================================================
--- VARIABEL KONTROL BASIC MODE (ANTI-RUBBERBAND SPEED v4.3)
+-- VARIABEL KONTROL BASIC MODE (ANTI-RUBBERBAND SPEED v4.4)
 -- ==========================================================
 local speedEnabled = false
 local safeSpeedLimitEnabled = true
-local customWalkSpeed = 25
+local customWalkSpeed = 21.5
 local flyEnabled = false
 local flySpeed = 48
 local flyRenderConn = nil
@@ -3332,14 +3325,14 @@ if activeGameProfile and type(activeGameProfile.BuildCustomFeatures) == "functio
 end
 
 -- ==========================================================
--- 1. FITUR BASIC: PLAYER (ANTI-RUBBERBAND & ANTI-GLITCH RUN)
+-- 1. FITUR BASIC: PLAYER (ANTI-RUBBERBAND SMOOTH VELOCITY v4.4)
 -- ==========================================================
 local shouldLoadBasic = (not activeGameProfile) or (activeGameProfile.IncludeBasic ~= false)
 
 if shouldLoadBasic then
-    addSectionHeader(playerPage, "Kecepatan & Gerak (Anti-Glitch)")
+    addSectionHeader(playerPage, "Kecepatan & Gerak (Anti-Rubberband)")
 
-    trackConnection(RunService.Heartbeat:Connect(function(dt)
+    trackConnection(RunService.Heartbeat:Connect(function()
         if not speedEnabled or flyEnabled then return end
         local char = player.Character
         if not char then return end
@@ -3364,31 +3357,26 @@ if shouldLoadBasic then
         if flatMove.Magnitude <= 0.001 then return end
         local unitDir = flatMove.Unit
 
-        -- Jaga Humanoid.WalkSpeed tetap normal (<= 22) agar server tidak melakukan rollback
-        local effectiveTarget = safeSpeedLimitEnabled and math.min(customWalkSpeed, 25.5) or customWalkSpeed
-        local baseSpeed = math.max(hum.WalkSpeed, 16)
-        local extraSpeed = math.max(0, effectiveTarget - baseSpeed)
+        -- Selaraskan kecepatan via fisika velocity dengan batas aman server (<= 22.5 WS)
+        local targetSpd = safeSpeedLimitEnabled and math.min(customWalkSpeed, 22.5) or customWalkSpeed
+        local currentVel = root.AssemblyLinearVelocity
+        local horizontalVel = Vector3.new(currentVel.X, 0, currentVel.Z)
 
-        if extraSpeed > 0 then
-            -- CFrame micro-step berbasis delta-time + raycast dinding depan agar tidak menembus/nyangkut
-            local stepDist = extraSpeed * math.min(dt, 0.05)
-            rayParams.FilterDescendantsInstances = { char }
-            local wallHit = workspace:Raycast(root.Position, unitDir * (stepDist + 1.2), rayParams)
-            if not wallHit or not wallHit.Instance.CanCollide then
-                root.CFrame = root.CFrame + (unitDir * stepDist)
-            end
-        end
+        -- Terapkan akselerasi bertahap (lerp) agar tidak ada lonjakan impuls yang memicu rollback
+        local desiredVel = unitDir * targetSpd
+        local blended = horizontalVel:Lerp(desiredVel, 0.35)
+        root.AssemblyLinearVelocity = Vector3.new(blended.X, currentVel.Y, blended.Z)
     end))
 
-    addToggle(playerPage, "Anti-Rollback Limiter (≤25.5)", "Mencegah lari di tempat & ditarik mundur server", true, function(state)
+    addToggle(playerPage, "Server Safe Limiter (≤22.5)", "Batas kecepatan optimal agar tidak ditarik mundur", true, function(state)
         safeSpeedLimitEnabled = state
     end)
 
-    addToggle(playerPage, "Speed Boost (Smooth)", "Lari mulus tanpa glitch & tanpa lari di tempat", false, function(state)
+    addToggle(playerPage, "Speed Boost (Physics Smooth)", "Lari mulus terintegrasi fisika tanpa lari di tempat", false, function(state)
         speedEnabled = state
     end)
 
-    addSlider(playerPage, "Kecepatan Lari (Optimal 25)", 16, 100, 25, "WS", function(val)
+    addSlider(playerPage, "Kecepatan Lari (Optimal 22)", 16, 65, 22, "WS", function(val)
         customWalkSpeed = val
     end)
 
@@ -3973,7 +3961,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v4.3 • Anti-Rubberband Speed & Auto Perfect Gen\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v4.4 • Dedup Gate ESP, Geometric Auto-Perfect & Smooth Run\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
