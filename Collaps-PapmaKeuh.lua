@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v4.7 — VIOLENCE PROJECT AUTO PARRY & VISUAL RING
+    PAPMA KEUH v4.8 — FIXED AUTO-PARRY & ANTI-EXPLODE SKILLCHECK
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -701,7 +701,7 @@ local GAME_PROFILES = {
         end,
     },
 
-    -- 2. PROFIL: VIOLENCE PROJECT (AUTO-PARRY DAGGER + VISUAL RING + ESP)
+    -- 2. PROFIL: VIOLENCE PROJECT (FIXED AUTO-PARRY + FIXED SKILLCHECK + ESP)
     {
         Name = "Violence Project",
         PlaceIds = { 93978595733734 },
@@ -709,24 +709,25 @@ local GAME_PROFILES = {
         IncludeBasic = true,
         BuildCustomFeatures = function(ctx)
             -- ======================================================
-            -- BAGIAN A: GENERATOR AUTO-PERFECT SKILL CHECK
+            -- BAGIAN A: GENERATOR AUTO-PERFECT (ANTI-EXPLODE)
             -- ======================================================
             local autoPerfectGenEnabled = false
             local skillCheckStatusLbl = nil
             local lastSkillCheckFire = 0
             local prevNeedleAngle = nil
             local prevNeedleTime = 0
+            local skillCheckAppearTick = 0
             local rotSnapshot = {}
             local cachedSkillCheckRef = nil
 
             local function isWhiteLikeColor(col)
                 if typeof(col) ~= "Color3" then return false end
-                return col.R >= 0.80 and col.G >= 0.80 and col.B >= 0.80
+                return col.R >= 0.82 and col.G >= 0.82 and col.B >= 0.82
             end
 
             local function isRedLikeColor(col)
                 if typeof(col) ~= "Color3" then return false end
-                return col.R >= 0.60 and col.G <= 0.42 and col.B <= 0.42
+                return col.R >= 0.58 and col.G <= 0.44 and col.B <= 0.44
             end
 
             local function normalizeAngle360(deg)
@@ -756,7 +757,7 @@ local GAME_PROFILES = {
 
             local function triggerSpaceSkillCheck()
                 local now = tick()
-                if (now - lastSkillCheckFire) < 0.25 then return end
+                if (now - lastSkillCheckFire) < 0.35 then return end
                 lastSkillCheckFire = now
 
                 if VirtualInputManager then
@@ -780,7 +781,7 @@ local GAME_PROFILES = {
                 end)
 
                 if skillCheckStatusLbl then
-                    skillCheckStatusLbl.Text = "Status: ✓ Perfect Skill Check (Garis Putih) Tereksekusi!"
+                    skillCheckStatusLbl.Text = "Status: ✓ Perfect Skill Check Tereksekusi!"
                 end
             end
 
@@ -793,7 +794,7 @@ local GAME_PROFILES = {
                 cachedSkillCheckRef = nil
 
                 local activeRotators = {}
-                local whiteCandidates = {}
+                local zoneCandidates = {}
 
                 for _, gui in ipairs(playerGui:GetChildren()) do
                     if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "PapmaKeuhModern" then
@@ -810,8 +811,9 @@ local GAME_PROFILES = {
                                     or nLower:find("spinner", 1, true)
                                     or nLower:find("hand", 1, true)
                                     or nLower:find("line", 1, true)
+                                    or nLower:find("arrow", 1, true)
 
-                                local isActivelyRotating = (prevR ~= nil and math.abs(rot - prevR) > 0.25)
+                                local isActivelyRotating = (prevR ~= nil and math.abs(rot - prevR) > 0.35)
                                 local bgCol = desc.BackgroundColor3
                                 local imgCol = desc:IsA("ImageLabel") and desc.ImageColor3 or bgCol
                                 local hasRedTint = (desc.BackgroundTransparency < 0.85 and isRedLikeColor(bgCol))
@@ -821,7 +823,7 @@ local GAME_PROFILES = {
                                     table.insert(activeRotators, {
                                         obj = desc,
                                         gui = gui,
-                                        score = (isActivelyRotating and 10 or 0) + (hasRedTint and 5 or 0) + (isNamedNeedle and 3 or 0)
+                                        score = (isActivelyRotating and 12 or 0) + (hasRedTint and 5 or 0) + (isNamedNeedle and 3 or 0)
                                     })
                                 end
 
@@ -830,15 +832,15 @@ local GAME_PROFILES = {
                                     or nLower:find("white", 1, true)
                                     or nLower:find("crit", 1, true)
                                     or nLower:find("bonus", 1, true)
+                                    or nLower:find("success", 1, true)
                                     or nLower:find("zone", 1, true)
                                     or nLower:find("target", 1, true)
 
                                 local hasWhiteTint = (desc.BackgroundTransparency < 0.65 and isWhiteLikeColor(bgCol))
                                     or (desc:IsA("ImageLabel") and desc.ImageTransparency < 0.65 and isWhiteLikeColor(imgCol))
 
-                                local sz = desc.AbsoluteSize
-                                if (isNamedPerfect or hasWhiteTint) and sz.X >= 2 and sz.Y >= 2 and sz.X <= 220 and sz.Y <= 220 then
-                                    table.insert(whiteCandidates, {
+                                if (isNamedPerfect or hasWhiteTint) then
+                                    table.insert(zoneCandidates, {
                                         obj = desc,
                                         gui = gui,
                                         isNamedPerfect = isNamedPerfect,
@@ -850,7 +852,7 @@ local GAME_PROFILES = {
                     end
                 end
 
-                if #activeRotators == 0 or #whiteCandidates == 0 then
+                if #activeRotators == 0 or #zoneCandidates == 0 then
                     return nil
                 end
 
@@ -862,12 +864,15 @@ local GAME_PROFILES = {
                 local bestPerfect = nil
                 local bestPerfectScore = -1
 
-                for _, wc in ipairs(whiteCandidates) do
+                for _, wc in ipairs(zoneCandidates) do
                     if wc.gui == bestRot.gui and wc.obj ~= needleObj then
                         local wCenter = wc.obj.AbsolutePosition + (wc.obj.AbsoluteSize * 0.5)
                         local distFromCenter = (wCenter - needleCenter).Magnitude
                         if distFromCenter <= 260 then
-                            local sc = (wc.isNamedPerfect and 8 or 0) + (wc.hasWhiteTint and 6 or 0)
+                            local sc = (wc.isNamedPerfect and 10 or 0) + (wc.hasWhiteTint and 5 or 0)
+                            if wc.obj.Name:lower():find("perfect", 1, true) or wc.obj.Name:lower():find("white", 1, true) or wc.obj.Name:lower():find("great", 1, true) then
+                                sc += 8
+                            end
                             if sc > bestPerfectScore then
                                 bestPerfectScore = sc
                                 bestPerfect = wc.obj
@@ -877,6 +882,7 @@ local GAME_PROFILES = {
                 end
 
                 if needleObj and bestPerfect then
+                    skillCheckAppearTick = tick()
                     cachedSkillCheckRef = {
                         root = bestRot.gui,
                         container = needleObj.Parent or bestRot.gui,
@@ -905,17 +911,20 @@ local GAME_PROFILES = {
                 local nCenter = scRef.needle.AbsolutePosition + (scRef.needle.AbsoluteSize * 0.5)
                 local tCenter = target.AbsolutePosition + (target.AbsoluteSize * 0.5)
                 local radialVec = tCenter - nCenter
+                local tSize = target.AbsoluteSize
 
-                if radialVec.Magnitude > 14 then
+                -- Jika objek target adalah segmen kecil yang diposisikan di keliling lingkaran (bukan ring penuh)
+                if radialVec.Magnitude > 18 and math.max(tSize.X, tSize.Y) < 75 then
                     local deg = math.deg(math.atan2(radialVec.Y, radialVec.X)) + 90
                     return normalizeAngle360(deg)
                 end
 
+                -- Jika objek target adalah ring/arc yang diputar via properti Rotation
                 local rot = target.Rotation
                 local tLower = target.Name:lower()
-                if tLower:find("zone", 1, true) and not tLower:find("perfect", 1, true) then
-                    local arcSpan = target:GetAttribute("Span") or target:GetAttribute("SizeAngle") or 26
-                    return normalizeAngle360(rot + (arcSpan * 0.42))
+                if tLower:find("zone", 1, true) and not tLower:find("perfect", 1, true) and not tLower:find("white", 1, true) then
+                    local arcSpan = target:GetAttribute("Span") or target:GetAttribute("SizeAngle") or 24
+                    return normalizeAngle360(rot + (arcSpan * 0.35))
                 end
 
                 return normalizeAngle360(rot)
@@ -935,34 +944,46 @@ local GAME_PROFILES = {
                 end
 
                 local now = tick()
+                -- Jeda 0.14 detik setelah lingkaran muncul agar jarum bergerak & tidak salah baca frame awal
+                if (now - skillCheckAppearTick) < 0.14 then
+                    prevNeedleAngle = normalizeAngle360(scRef.needle.Rotation)
+                    prevNeedleTime = now
+                    return
+                end
+
                 local curNeedle = normalizeAngle360(scRef.needle.Rotation)
                 local targetAngle = computePerfectTargetAngle(scRef)
                 if not targetAngle then return end
 
-                local angularSpeed = 240
+                local angularSpeed = nil
                 if prevNeedleAngle ~= nil and (now - prevNeedleTime) > 0 and (now - prevNeedleTime) < 0.25 then
                     local dt = now - prevNeedleTime
                     local deltaDeg = angularDiffSigned(curNeedle, prevNeedleAngle)
-                    if math.abs(deltaDeg) > 0.1 then
+                    if math.abs(deltaDeg) > 0.25 then
                         angularSpeed = deltaDeg / dt
                     end
                 end
                 prevNeedleAngle = curNeedle
                 prevNeedleTime = now
 
-                local leadCompensation = angularSpeed * 0.018
+                -- Wajib pastikan jarum benar-benar berputar sebelum menembak
+                if not angularSpeed or math.abs(angularSpeed) < 35 then
+                    return
+                end
+
+                local leadCompensation = angularSpeed * 0.016
                 local predictedNeedle = normalizeAngle360(curNeedle + leadCompensation)
                 local diffNow = angularDiffSigned(targetAngle, curNeedle)
                 local diffPred = angularDiffSigned(targetAngle, predictedNeedle)
 
-                if math.abs(diffNow) <= 6.5 or (diffNow > 0 and diffPred <= 0 and math.abs(diffNow) <= 22) then
+                if math.abs(diffNow) <= 4.5 or (diffNow > 0 and diffPred <= 0 and math.abs(diffNow) <= 16) then
                     triggerSpaceSkillCheck()
                 end
             end))
 
             ctx.AddSectionHeader(ctx.PlayerPage, "Generator Automation • Violence Project")
 
-            ctx.AddToggle(ctx.PlayerPage, "Auto Selesaikan Gene (Perfect)", "Otomatis pukul garis putih (Perfect) tanpa gagal", false, function(state)
+            ctx.AddToggle(ctx.PlayerPage, "Auto Selesaikan Gene (Perfect)", "Otomatis pukul garis putih (Perfect) anti-meledak", false, function(state)
                 autoPerfectGenEnabled = state
                 prevNeedleAngle = nil
                 cachedSkillCheckRef = nil
@@ -991,7 +1012,7 @@ local GAME_PROFILES = {
 
             local KILLER_KEYWORDS = {
                 "killer", "murder", "slasher", "monster", "hunter",
-                "beast", "infected", "stalker", "fiend", "demon", "psycho", "butcher"
+                "beast", "infected", "stalker", "fiend", "demon", "psycho", "butcher", "entity"
             }
 
             local ROLE_ATTR_KEYS = {
@@ -1003,7 +1024,7 @@ local GAME_PROFILES = {
             }
 
             local KILLER_WEAPON_KEYWORDS = {
-                "knife", "machete", "chainsaw", "hatchet", "scythe", "cleaver", "bloody"
+                "knife", "machete", "chainsaw", "hatchet", "scythe", "cleaver", "bloody", "sword", "axe", "weapon"
             }
 
             local roleCache = {}
@@ -1081,9 +1102,14 @@ local GAME_PROFILES = {
 
                 local char = targetPlr.Character
                 if char then
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    if hum and hum.MaxHealth > 150 then
+                        return true, "MaxHP:" .. tostring(hum.MaxHealth)
+                    end
+
                     for _, desc in ipairs(char:GetDescendants()) do
                         local n = desc.Name:lower()
-                        if n == "terrorradius" or n == "redstain" or n == "killerlight" or n == "stain" then
+                        if n == "terrorradius" or n == "redstain" or n == "killerlight" or n == "stain" or n == "hitbox" then
                             return true, "CharObj:" .. desc.Name
                         end
                     end
@@ -1125,22 +1151,37 @@ local GAME_PROFILES = {
             local parryShowRadiusRing = true
             local parryRadiusStuds = 14
             local parryAutoEquipDagger = true
+            local parryDetectAllAttackers = true
             local parryStatusLbl = nil
+
+            local PARRY_KEY_MODES = {
+                { Label = "AUTO (ALL)", KeyCode = nil },
+                { Label = "KEY [E]", KeyCode = Enum.KeyCode.E },
+                { Label = "KEY [Q]", KeyCode = Enum.KeyCode.Q },
+                { Label = "KEY [F]", KeyCode = Enum.KeyCode.F },
+                { Label = "KEY [R]", KeyCode = Enum.KeyCode.R },
+                { Label = "KLIK KIRI", KeyCode = "LMB" },
+            }
+            local parryKeyModeIndex = 1
 
             local lastParryExecTime = 0
             local parryFlashUntil = 0
-            local lastKillerSwingTick = {}
+            local lastAttackerSwingTick = {}
             local monitoredAnimators = {}
             local parryRingFolder = nil
             local parryRingSegments = {}
             local RING_SEGMENT_COUNT = 48
 
             local DAGGER_KEYWORDS = {
-                "dagger", "parry", "knife", "deflect", "block", "counter", "blade", "shiv", "dirk", "pisau", "belati"
+                "dagger", "parry", "knife", "deflect", "block", "counter", "blade", "shiv", "dirk", "pisau", "belati", "stun", "shank"
             }
 
             local ATTACK_ANIM_KEYWORDS = {
-                "swing", "attack", "slash", "hit", "lunge", "stab", "strike", "punch", "m1", "chop", "cleave", "kill", "execute"
+                "swing", "attack", "slash", "hit", "lunge", "stab", "strike", "punch", "m1", "chop", "cleave", "kill", "execute", "basic"
+            }
+
+            local NON_ATTACK_ANIM_KEYWORDS = {
+                "idle", "walk", "run", "jump", "fall", "climb", "swim", "sit", "emote", "dance", "crouch", "vault", "gen", "repair", "heal"
             }
 
             local RING_COLOR_IDLE = Color3.fromRGB(0, 210, 255)
@@ -1177,7 +1218,7 @@ local GAME_PROFILES = {
                     seg.CanQuery = false
                     seg.CastShadow = false
                     seg.Material = Enum.Material.Neon
-                    seg.Transparency = 0.28
+                    seg.Transparency = 0.25
                     seg.Color = RING_COLOR_IDLE
                     seg.Size = Vector3.new(0.18, 0.12, 1.0)
                     seg.Parent = folder
@@ -1205,7 +1246,7 @@ local GAME_PROFILES = {
                         local midZ = centerPos.Z + (math.sin(theta) * radius)
                         local segPos = Vector3.new(midX, centerPos.Y, midZ)
                         local tangent = Vector3.new(-math.sin(theta), 0, math.cos(theta))
-                        seg.Size = Vector3.new(0.16, 0.10, chordLen)
+                        seg.Size = Vector3.new(0.18, 0.10, chordLen)
                         seg.CFrame = CFrame.lookAt(segPos, segPos + tangent)
                         if applyColor then
                             seg.Color = ringColor
@@ -1218,12 +1259,14 @@ local GAME_PROFILES = {
                 local char = player.Character
                 if not char then return nil, false end
 
+                -- 1. Cari tool dengan nama dagger/parry di tangan
                 for _, item in ipairs(char:GetChildren()) do
                     if item:IsA("Tool") and matchesAny(item.Name, DAGGER_KEYWORDS) then
                         return item, true
                     end
                 end
 
+                -- 2. Cari tool dengan nama dagger/parry di Backpack
                 local backpack = player:FindFirstChild("Backpack")
                 if backpack then
                     for _, item in ipairs(backpack:GetChildren()) do
@@ -1233,40 +1276,35 @@ local GAME_PROFILES = {
                     end
                 end
 
+                -- 3. Fallback: ambil Tool apapun yang sedang dipegang atau pertama di Backpack
+                local anyHeld = char:FindFirstChildOfClass("Tool")
+                if anyHeld then
+                    return anyHeld, true
+                end
+                if backpack then
+                    local anyBag = backpack:FindFirstChildOfClass("Tool")
+                    if anyBag then
+                        return anyBag, false
+                    end
+                end
+
                 return nil, false
             end
 
-            local function executeAutoParryDagger(killerPlr, triggerSource)
-                local now = tick()
-                if (now - lastParryExecTime) < 0.85 then return false end
-
-                local char = player.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if not char or not hum or hum.Health <= 0 then return false end
-
-                local daggerTool, isEquipped = findPlayerDaggerTool()
-                if not daggerTool then
-                    if parryStatusLbl then
-                        parryStatusLbl.Text = "Status: ⚠ Serangan terdeteksi, tetapi Dagger tidak ditemukan!"
-                    end
-                    return false
-                end
-
-                lastParryExecTime = now
-                parryFlashUntil = now + 0.55
-
-                if not isEquipped and parryAutoEquipDagger then
+            local function sendKeyTap(keyCode)
+                if VirtualInputManager then
                     pcall(function()
-                        hum:EquipTool(daggerTool)
+                        VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
+                    end)
+                    task.delay(0.03, function()
+                        pcall(function()
+                            VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
+                        end)
                     end)
                 end
+            end
 
-                -- 1. Aktivasi langsung via Tool API
-                pcall(function()
-                    daggerTool:Activate()
-                end)
-
-                -- 2. Simulasi klik kiri (MouseButton1) bila tool memakai input mouse
+            local function sendMouseClick()
                 if VirtualInputManager then
                     pcall(function()
                         local cam = workspace.CurrentCamera
@@ -1280,7 +1318,6 @@ local GAME_PROFILES = {
                         end)
                     end)
                 end
-
                 pcall(function()
                     if mouse1press then
                         mouse1press()
@@ -1289,24 +1326,65 @@ local GAME_PROFILES = {
                         end)
                     end
                 end)
+            end
 
-                -- 3. Jika dagger memiliki RemoteEvent/Bindable internal, trigger aman
-                for _, desc in ipairs(daggerTool:GetDescendants()) do
-                    if desc:IsA("RemoteEvent") then
-                        local rLower = desc.Name:lower()
-                        if rLower:find("parry", 1, true) or rLower:find("block", 1, true) or rLower:find("use", 1, true) or rLower:find("activate", 1, true) then
+            local function executeAutoParryDagger(attackerName, triggerSource)
+                local now = tick()
+                if (now - lastParryExecTime) < 0.80 then return false end
+
+                local char = player.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not char or not hum or hum.Health <= 0 then return false end
+
+                lastParryExecTime = now
+                parryFlashUntil = now + 0.55
+
+                local daggerTool, isEquipped = findPlayerDaggerTool()
+                if daggerTool then
+                    if not isEquipped and parryAutoEquipDagger then
+                        pcall(function()
+                            hum:EquipTool(daggerTool)
+                        end)
+                    end
+                    pcall(function()
+                        daggerTool:Activate()
+                    end)
+                    for _, desc in ipairs(daggerTool:GetDescendants()) do
+                        if desc:IsA("RemoteEvent") then
                             pcall(function() desc:FireServer() end)
                         end
                     end
                 end
 
+                -- Cari RemoteEvent parry/ability di karakter atau ReplicatedStorage
+                for _, desc in ipairs(char:GetDescendants()) do
+                    if desc:IsA("RemoteEvent") then
+                        local rLower = desc.Name:lower()
+                        if rLower:find("parry", 1, true) or rLower:find("dagger", 1, true) or rLower:find("block", 1, true) or rLower:find("counter", 1, true) then
+                            pcall(function() desc:FireServer() end)
+                        end
+                    end
+                end
+
+                local modeCfg = PARRY_KEY_MODES[parryKeyModeIndex] or PARRY_KEY_MODES[1]
+                if modeCfg.KeyCode == nil then
+                    -- Mode AUTO (ALL): klik kiri + tombol ability umum (E & Q)
+                    sendMouseClick()
+                    sendKeyTap(Enum.KeyCode.E)
+                    sendKeyTap(Enum.KeyCode.Q)
+                elseif modeCfg.KeyCode == "LMB" then
+                    sendMouseClick()
+                else
+                    sendKeyTap(modeCfg.KeyCode)
+                end
+
                 if parryStatusLbl then
-                    parryStatusLbl.Text = string.format("Status: ✓ AUTO PARRY AKTIF! (%s • %s)", killerPlr.DisplayName, triggerSource)
+                    parryStatusLbl.Text = string.format("Status: ✓ PARRY! (%s • %s)", attackerName, triggerSource)
                 end
                 return true
             end
 
-            local function bindKillerCharacterMonitors(targetPlr, char)
+            local function bindCharacterAttackMonitors(targetPlr, char)
                 if not targetPlr or targetPlr == player or not char then return end
                 local hum = char:FindFirstChildOfClass("Humanoid")
                 if not hum then return end
@@ -1319,14 +1397,26 @@ local GAME_PROFILES = {
 
                 table.insert(conns, animator.AnimationPlayed:Connect(function(track)
                     if not autoParryEnabled then return end
-                    if not getPlayerRoleCached(targetPlr) then return end
 
                     local animName = (track.Name or "")
                     local animId = (track.Animation and track.Animation.Name or "")
                     local combined = (animName .. " " .. animId):lower()
 
-                    if matchesAny(combined, ATTACK_ANIM_KEYWORDS) or track.Priority == Enum.AnimationPriority.Action or track.Priority == Enum.AnimationPriority.Action2 or track.Priority == Enum.AnimationPriority.Action3 or track.Priority == Enum.AnimationPriority.Action4 then
-                        lastKillerSwingTick[targetPlr] = { ts = tick(), src = "Anim:" .. (animName ~= "" and animName or "Action") }
+                    if matchesAny(combined, NON_ATTACK_ANIM_KEYWORDS) then
+                        return
+                    end
+
+                    local isAttackAnim = matchesAny(combined, ATTACK_ANIM_KEYWORDS)
+                        or track.Priority == Enum.AnimationPriority.Action
+                        or track.Priority == Enum.AnimationPriority.Action2
+                        or track.Priority == Enum.AnimationPriority.Action3
+                        or track.Priority == Enum.AnimationPriority.Action4
+
+                    if isAttackAnim then
+                        lastAttackerSwingTick[targetPlr] = {
+                            ts = tick(),
+                            src = "Anim:" .. (animName ~= "" and animName or "Action")
+                        }
                     end
                 end))
 
@@ -1334,8 +1424,7 @@ local GAME_PROFILES = {
                     if not tool:IsA("Tool") then return end
                     table.insert(conns, tool.Activated:Connect(function()
                         if not autoParryEnabled then return end
-                        if not getPlayerRoleCached(targetPlr) then return end
-                        lastKillerSwingTick[targetPlr] = { ts = tick(), src = "Tool:" .. tool.Name }
+                        lastAttackerSwingTick[targetPlr] = { ts = tick(), src = "Tool:" .. tool.Name }
                     end))
                 end
 
@@ -1357,10 +1446,10 @@ local GAME_PROFILES = {
             for _, plr in ipairs(Players:GetPlayers()) do
                 if plr ~= player then
                     if plr.Character then
-                        bindKillerCharacterMonitors(plr, plr.Character)
+                        bindCharacterAttackMonitors(plr, plr.Character)
                     end
                     ctx.TrackConnection(plr.CharacterAdded:Connect(function(newChar)
-                        bindKillerCharacterMonitors(plr, newChar)
+                        bindCharacterAttackMonitors(plr, newChar)
                     end))
                 end
             end
@@ -1368,13 +1457,13 @@ local GAME_PROFILES = {
             ctx.TrackConnection(Players.PlayerAdded:Connect(function(newPlr)
                 if newPlr ~= player then
                     ctx.TrackConnection(newPlr.CharacterAdded:Connect(function(newChar)
-                        bindKillerCharacterMonitors(newPlr, newChar)
+                        bindCharacterAttackMonitors(newPlr, newChar)
                     end))
                 end
             end))
 
             ctx.TrackConnection(Players.PlayerRemoving:Connect(function(leavingPlr)
-                lastKillerSwingTick[leavingPlr] = nil
+                lastAttackerSwingTick[leavingPlr] = nil
             end))
 
             ctx.TrackConnection(RunService.RenderStepped:Connect(function()
@@ -1393,7 +1482,7 @@ local GAME_PROFILES = {
 
                 local now = tick()
                 local myPos = root.Position
-                local killerInsideRadius = false
+                local threatInsideRadius = false
 
                 for _, targetPlr in ipairs(Players:GetPlayers()) do
                     if targetPlr ~= player then
@@ -1402,36 +1491,37 @@ local GAME_PROFILES = {
                         local kHum = kChar and kChar:FindFirstChildOfClass("Humanoid")
                         if kChar and kRoot and kHum and kHum.Health > 0 then
                             local isKiller = getPlayerRoleCached(targetPlr)
-                            if isKiller then
+                            if isKiller or parryDetectAllAttackers then
                                 local dist = (kRoot.Position - myPos).Magnitude
                                 if dist <= parryRadiusStuds then
-                                    killerInsideRadius = true
+                                    threatInsideRadius = true
 
-                                    -- Cek 1: Event ayunan animasi / tool dalam 0.35 detik terakhir
-                                    local swingData = lastKillerSwingTick[targetPlr]
-                                    if swingData and (now - swingData.ts) <= 0.35 then
-                                        lastKillerSwingTick[targetPlr] = nil
-                                        executeAutoParryDagger(targetPlr, swingData.src)
+                                    -- Cek 1: Event ayunan animasi / tool dalam 0.45 detik terakhir
+                                    local swingData = lastAttackerSwingTick[targetPlr]
+                                    if swingData and (now - swingData.ts) <= 0.45 then
+                                        lastAttackerSwingTick[targetPlr] = nil
+                                        executeAutoParryDagger(targetPlr.DisplayName, swingData.src)
                                         break
                                     end
 
-                                    -- Cek 2: Atribut serangan aktif pada karakter / senjata Killer
+                                    -- Cek 2: Atribut serangan aktif pada karakter Killer
                                     local attrSwing = kChar:GetAttribute("Attacking")
                                         or kChar:GetAttribute("IsAttacking")
                                         or kChar:GetAttribute("Swinging")
                                         or kChar:GetAttribute("IsSwinging")
+                                        or kChar:GetAttribute("M1")
                                     if attrSwing == true then
-                                        executeAutoParryDagger(targetPlr, "Attr:Attacking")
+                                        executeAutoParryDagger(targetPlr.DisplayName, "Attr:Attack")
                                         break
                                     end
 
-                                    -- Cek 3: Lunge serangan jarak dekat (Killer menerjang cepat ke arah player)
+                                    -- Cek 3: Lunge serangan jarak dekat (Killer menerjang ke arah player)
                                     local toMe = myPos - kRoot.Position
-                                    if toMe.Magnitude > 0.01 and dist <= math.min(parryRadiusStuds, 9.5) then
+                                    if toMe.Magnitude > 0.01 and dist <= math.min(parryRadiusStuds, 10) then
                                         local kVel = kRoot.AssemblyLinearVelocity
                                         local approachSpeed = kVel:Dot(toMe.Unit)
-                                        if approachSpeed >= 27 then
-                                            executeAutoParryDagger(targetPlr, "LungeHit")
+                                        if approachSpeed >= 24 then
+                                            executeAutoParryDagger(targetPlr.DisplayName, "LungeHit")
                                             break
                                         end
                                     end
@@ -1446,7 +1536,7 @@ local GAME_PROFILES = {
                     local ringColor = RING_COLOR_IDLE
                     if now < parryFlashUntil then
                         ringColor = RING_COLOR_PARRY
-                    elseif killerInsideRadius then
+                    elseif threatInsideRadius then
                         ringColor = RING_COLOR_ALERT
                     end
                     updateParryRingTransform(Vector3.new(myPos.X, footY, myPos.Z), parryRadiusStuds, ringColor)
@@ -1459,13 +1549,13 @@ local GAME_PROFILES = {
 
             ctx.AddToggle(ctx.PlayerPage, "Aktifkan Auto Parry Dagger", "Tangkal otomatis saat Killer memukul di dalam radius", false, function(state)
                 autoParryEnabled = state
-                table.clear(lastKillerSwingTick)
+                table.clear(lastAttackerSwingTick)
                 if not state then
                     destroyParryRing()
                 end
                 if parryStatusLbl then
                     parryStatusLbl.Text = state
-                        and string.format("Status: Siaga (Radius %d studs) • Menunggu serangan Killer...", parryRadiusStuds)
+                        and string.format("Status: Siaga (Radius %d studs) • Menunggu serangan...", parryRadiusStuds)
                         or "Status: Non-aktif"
                 end
             end)
@@ -1477,15 +1567,32 @@ local GAME_PROFILES = {
                 end
             end)
 
-            ctx.AddToggle(ctx.PlayerPage, "Auto Equip Dagger", "Otomatis pegang Dagger dari tas saat Killer menyerang", true, function(state)
+            ctx.AddToggle(ctx.PlayerPage, "Deteksi Universal (Anti-Miss Role)", "Tetap parry walau tim/role Killer tersembunyi", true, function(state)
+                parryDetectAllAttackers = state
+            end)
+
+            ctx.AddToggle(ctx.PlayerPage, "Auto Equip Dagger", "Otomatis pegang Dagger dari tas saat diserang", true, function(state)
                 parryAutoEquipDagger = state
             end)
 
             ctx.AddSlider(ctx.PlayerPage, "Jangkauan Radius Parry", 6, 30, 14, "STUDS", function(val)
                 parryRadiusStuds = val
                 if autoParryEnabled and parryStatusLbl and tick() > parryFlashUntil then
-                    parryStatusLbl.Text = string.format("Status: Siaga (Radius %d studs) • Menunggu serangan Killer...", parryRadiusStuds)
+                    parryStatusLbl.Text = string.format("Status: Siaga (Radius %d studs) • Menunggu serangan...", parryRadiusStuds)
                 end
+            end)
+
+            local modeBtn, modeSub
+            modeBtn, modeSub = ctx.AddActionButton(ctx.PlayerPage, "Tombol Input Parry", "Mode saat ini: AUTO (ALL)", "GANTI", ctx.Theme.AccentDark, function()
+                parryKeyModeIndex = (parryKeyModeIndex % #PARRY_KEY_MODES) + 1
+                local cfg = PARRY_KEY_MODES[parryKeyModeIndex]
+                if modeSub then
+                    modeSub.Text = "Mode saat ini: " .. cfg.Label
+                end
+            end)
+
+            ctx.AddActionButton(ctx.PlayerPage, "Uji Eksekusi Parry Sekarang", "Tes langsung aktivasi Dagger & animasi ring hijau", "TEST PARRY", ctx.Theme.Success, function()
+                executeAutoParryDagger("ManualTest", "TestBtn")
             end)
 
             local _, pSub = ctx.AddInfoBanner(
@@ -2232,7 +2339,7 @@ local GAME_PROFILES = {
                 clearAllEsp()
                 table.clear(roleCache)
                 table.clear(rotSnapshot)
-                table.clear(lastKillerSwingTick)
+                table.clear(lastAttackerSwingTick)
             end)
 
             local espAcc = 0
@@ -3026,7 +3133,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.7)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.8)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -3539,7 +3646,7 @@ selectPlayerTab()
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.7)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.8)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -4335,7 +4442,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 3. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v4.7 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v4.8 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
