@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v4.1 — PRECISION LEVER-ONLY ESP (ANTI-LOBBY & GATE)
+    PAPMA KEUH v4.2 — ZERO-STUTTER ESP (GEN 100% GREEN & RANGE TOGGLE)
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -640,7 +640,7 @@ local GAME_PROFILES = {
         end,
     },
 
-    -- 2. PROFIL: VIOLENCE PROJECT (PRECISION LEVER-ONLY & ANTI-LOBBY ESP)
+    -- 2. PROFIL: VIOLENCE PROJECT (ZERO-STUTTER ESP + GEN 100% GREEN + RANGE TOGGLE)
     {
         Name = "Violence Project",
         PlaceIds = { 93978595733734 },
@@ -654,6 +654,7 @@ local GAME_PROFILES = {
             local espGeneratorEnabled = true
             local espGateEnabled = true
             local espShowTag = true
+            local espDistanceLimitEnabled = true
             local espMaxDistance = 1000
 
             -- Palet Warna ESP
@@ -662,9 +663,13 @@ local GAME_PROFILES = {
             local COLOR_PLAYER_FILL = Color3.fromRGB(25, 135, 255)
             local COLOR_PLAYER_OUTLINE = Color3.fromRGB(95, 195, 255)
 
-            local COLOR_GEN_FILL = Color3.fromRGB(255, 200, 20)
-            local COLOR_GEN_OUTLINE = Color3.fromRGB(255, 238, 95)
+            -- Generator: Kuning (Belum Selesai) -> Hijau (100% Selesai)
+            local COLOR_GEN_WORK_FILL = Color3.fromRGB(255, 200, 20)
+            local COLOR_GEN_WORK_OUTLINE = Color3.fromRGB(255, 238, 95)
+            local COLOR_GEN_DONE_FILL = Color3.fromRGB(30, 225, 110)
+            local COLOR_GEN_DONE_OUTLINE = Color3.fromRGB(115, 255, 165)
 
+            -- Tuas Gate: Ungu (Terkunci) -> Hijau Tosca (Terbuka)
             local COLOR_GATE_LOCKED_FILL = Color3.fromRGB(185, 65, 255)
             local COLOR_GATE_LOCKED_OUTLINE = Color3.fromRGB(215, 130, 255)
             local COLOR_GATE_OPEN_FILL = Color3.fromRGB(35, 225, 145)
@@ -691,12 +696,10 @@ local GAME_PROFILES = {
                 "knife", "machete", "chainsaw", "hatchet", "scythe", "cleaver", "bloody"
             }
 
-            -- Kata kunci nama folder/model Lobby yang wajib diblokir total
             local LOBBY_BLOCK_KEYWORDS = {
                 "lobby", "waiting", "intermission", "spawnbox", "pregame", "menu", "shop", "store"
             }
 
-            -- Kata kunci khusus part/model Tuas & Saklar (bukan pintu/tembok gerbang)
             local LEVER_KEYWORDS = {
                 "lever", "switch", "handle", "keypad", "panel", "console", "button", "tuas"
             }
@@ -707,7 +710,10 @@ local GAME_PROFILES = {
 
             local cachedGenerators = {}
             local cachedGateLevers = {}
-            local lastWorldScanTime = 0
+            local roleCache = {}
+            local isScanningWorld = false
+            local hasCompletedInitialScan = false
+            local pendingRescan = false
 
             local function matchesAny(str, list)
                 if type(str) ~= "string" or str == "" then return false end
@@ -720,7 +726,6 @@ local GAME_PROFILES = {
                 return false
             end
 
-            -- Cek apakah sebuah objek berada di dalam bangunan/folder Lobby
             local function isInLobbyHierarchy(inst)
                 local cur = inst
                 while cur and cur ~= workspace do
@@ -732,7 +737,6 @@ local GAME_PROFILES = {
                 return false
             end
 
-            -- Cek apakah rantai induk objek mengandung konteks Gate / Exit / Escape
             local function hasGateContextInAncestors(inst)
                 local cur = inst
                 while cur and cur ~= workspace do
@@ -782,9 +786,9 @@ local GAME_PROFILES = {
             end
 
             -- ======================================================
-            -- DETEKTOR PERAN KILLER VS PLAYER (ANTI-FALSE POSITIVE)
+            -- DETEKTOR PERAN KILLER VS PLAYER (DENGAN CACHE RINGAN)
             -- ======================================================
-            local function classifyPlayerRole(targetPlr)
+            local function computePlayerRoleUncached(targetPlr)
                 if not targetPlr then return false, "None" end
 
                 if targetPlr.Team then
@@ -872,8 +876,19 @@ local GAME_PROFILES = {
                 return false, "Default:Player"
             end
 
+            local function getPlayerRoleCached(targetPlr)
+                local now = tick()
+                local cached = roleCache[targetPlr]
+                if cached and (now - cached.ts) < 0.75 then
+                    return cached.isKiller, cached.reason
+                end
+                local isK, reason = computePlayerRoleUncached(targetPlr)
+                roleCache[targetPlr] = { isKiller = isK, reason = reason, ts = now }
+                return isK, reason
+            end
+
             -- ======================================================
-            -- DETEKTOR GENERATOR + KHUSUS TUAS GATE (ANTI-GERBANG & ANTI-LOBBY)
+            -- DETEKTOR GENERATOR + TUAS GATE (ZERO-STUTTER O(1) CACHE)
             -- ======================================================
             local function isGeneratorName(name)
                 if type(name) ~= "string" then return false end
@@ -910,7 +925,6 @@ local GAME_PROFILES = {
                 return nil
             end
 
-            -- Validasi apakah ukuran objek benar-benar seukuran tuas/panel (bukan daun gerbang/tembok)
             local function isPropLeverSized(targetObj)
                 if targetObj:IsA("BasePart") then
                     local maxDim = math.max(targetObj.Size.X, targetObj.Size.Y, targetObj.Size.Z)
@@ -929,7 +943,6 @@ local GAME_PROFILES = {
                 return false
             end
 
-            -- Menentukan target highlight terkecil & paling presisi pada tuas (tidak pernah mengambil Model Gate raksasa)
             local function resolveSingleLeverTarget(promptOrPart)
                 local basePart = nil
                 if promptOrPart:IsA("ProximityPrompt") or promptOrPart:IsA("ClickDetector") then
@@ -946,11 +959,9 @@ local GAME_PROFILES = {
                 if not basePart then return nil, nil end
                 if not isPropLeverSized(basePart) then return nil, nil end
 
-                -- Cek apakah basePart tergabung dalam sub-model kecil khusus tuas (misal Model "Lever" / "Switch")
                 local parentModel = basePart:FindFirstAncestorOfClass("Model")
                 if parentModel and parentModel ~= workspace then
                     local mLower = parentModel.Name:lower()
-                    -- JANGAN PERNAH kembalikan model yang bernama Gate / Door / Lobby / Map!
                     local isLargeContainer = mLower:find("gate", 1, true)
                         or mLower:find("door", 1, true)
                         or mLower:find("exit", 1, true)
@@ -963,7 +974,6 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- Jika tidak ada sub-model kecil khusus tuas, sorot HANYA BasePart tuas itu sendiri!
                 return basePart, basePart
             end
 
@@ -976,32 +986,73 @@ local GAME_PROFILES = {
                 return false
             end
 
-            local function getGeneratorProgressState(genObj)
-                local doneAttrs = { "Repaired", "IsRepaired", "Completed", "IsCompleted", "Fixed", "Done", "Powered" }
-                for _, attr in ipairs(doneAttrs) do
+            -- Bangun cache referensi ValueObject milik Generator SEKALI SAJA (tanpa GetDescendants di loop)
+            local function buildGeneratorCacheItem(genObj, anchorPart)
+                local doneBoolVals = {}
+                local numProgVals = {}
+                local maxProgVal = nil
+                local prompts = {}
+
+                for _, desc in ipairs(genObj:GetDescendants()) do
+                    if desc:IsA("BoolValue") and matchesAny(desc.Name, { "repaired", "completed", "fixed", "done", "powered", "finished" }) then
+                        table.insert(doneBoolVals, desc)
+                    elseif (desc:IsA("NumberValue") or desc:IsA("IntValue")) then
+                        if matchesAny(desc.Name, { "maxprogress", "maxcharge", "maxrepair", "goal" }) then
+                            maxProgVal = desc
+                        elseif matchesAny(desc.Name, { "progress", "repair", "percent", "charge" }) then
+                            table.insert(numProgVals, desc)
+                        end
+                    elseif desc:IsA("ProximityPrompt") then
+                        table.insert(prompts, desc)
+                    end
+                end
+
+                return {
+                    obj = genObj,
+                    anchor = anchorPart,
+                    doneBools = doneBoolVals,
+                    numVals = numProgVals,
+                    maxValObj = maxProgVal,
+                    prompts = prompts,
+                }
+            end
+
+            local DONE_ATTRS = { "Repaired", "IsRepaired", "Completed", "IsCompleted", "Fixed", "Done", "Powered", "Finished" }
+            local NUM_ATTRS = { "Progress", "RepairProgress", "Percent", "Percentage", "Charge", "Value" }
+
+            -- Pembacaan progres Generator dalam O(1) tanpa pemindaian pohon
+            local function readGeneratorStateFast(genItem)
+                local genObj = genItem.obj
+                if not genObj or not genObj.Parent then return false, nil end
+
+                for _, attr in ipairs(DONE_ATTRS) do
                     if genObj:GetAttribute(attr) == true then
                         return true, 100
                     end
                 end
 
-                local numAttrs = { "Progress", "RepairProgress", "Percent", "Percentage", "Charge", "Value" }
-                for _, attr in ipairs(numAttrs) do
+                local attrMax = genObj:GetAttribute("MaxProgress") or genObj:GetAttribute("MaxCharge") or genObj:GetAttribute("Goal")
+                for _, attr in ipairs(NUM_ATTRS) do
                     local v = genObj:GetAttribute(attr)
                     if type(v) == "number" then
-                        local maxV = genObj:GetAttribute("MaxProgress") or genObj:GetAttribute("MaxCharge") or (v <= 1 and 1 or 100)
+                        local maxV = attrMax or (v <= 1 and 1 or 100)
                         local pct = math.clamp(math.floor((v / math.max(0.001, maxV)) * 100 + 0.5), 0, 100)
                         return pct >= 100, pct
                     end
                 end
 
-                for _, desc in ipairs(genObj:GetDescendants()) do
-                    if desc:IsA("BoolValue") and matchesAny(desc.Name, { "repaired", "completed", "fixed", "done", "powered" }) then
-                        if desc.Value == true then
-                            return true, 100
-                        end
-                    elseif (desc:IsA("NumberValue") or desc:IsA("IntValue")) and matchesAny(desc.Name, { "progress", "repair", "percent", "charge" }) then
-                        local v = desc.Value
-                        local pct = (v <= 1 and v > 0) and math.floor(v * 100 + 0.5) or math.clamp(math.floor(v + 0.5), 0, 100)
+                for _, bObj in ipairs(genItem.doneBools) do
+                    if bObj and bObj.Parent and bObj.Value == true then
+                        return true, 100
+                    end
+                end
+
+                local maxFromObj = (genItem.maxValObj and genItem.maxValObj.Parent and genItem.maxValObj.Value > 0) and genItem.maxValObj.Value or nil
+                for _, nObj in ipairs(genItem.numVals) do
+                    if nObj and nObj.Parent then
+                        local v = nObj.Value
+                        local maxV = maxFromObj or ((v <= 1 and v > 0) and 1 or 100)
+                        local pct = math.clamp(math.floor((v / math.max(0.001, maxV)) * 100 + 0.5), 0, 100)
                         return pct >= 100, pct
                     end
                 end
@@ -1009,24 +1060,56 @@ local GAME_PROFILES = {
                 return false, nil
             end
 
-            local function getGateLeverState(leverTarget, stateSource)
-                local objsToCheck = { leverTarget }
+            -- Bangun cache referensi ValueObject & ProximityPrompt milik Tuas Gate SEKALI SAJA
+            local function buildGateLeverCacheItem(leverTarget, anchorPart, stateSource)
+                local openBools = {}
+                local numVals = {}
+                local prompts = {}
+
+                local sources = { leverTarget }
                 if stateSource and stateSource ~= leverTarget then
-                    table.insert(objsToCheck, stateSource)
+                    table.insert(sources, stateSource)
                 end
 
-                local openAttrs = { "Open", "IsOpen", "Opened", "IsOpened", "Unlocked", "IsUnlocked", "Powered", "Active", "CanOpen" }
-                local numAttrs = { "Progress", "OpenProgress", "Percent", "Percentage", "Charge" }
+                for _, src in ipairs(sources) do
+                    for _, desc in ipairs(src:GetDescendants()) do
+                        if desc:IsA("BoolValue") and matchesAny(desc.Name, { "open", "opened", "unlocked", "powered", "active" }) then
+                            table.insert(openBools, desc)
+                        elseif (desc:IsA("NumberValue") or desc:IsA("IntValue")) and matchesAny(desc.Name, { "progress", "open", "percent" }) then
+                            table.insert(numVals, desc)
+                        elseif desc:IsA("ProximityPrompt") then
+                            table.insert(prompts, desc)
+                        end
+                    end
+                end
 
-                for _, obj in ipairs(objsToCheck) do
+                return {
+                    target = leverTarget,
+                    anchor = anchorPart,
+                    source = stateSource or leverTarget,
+                    openBools = openBools,
+                    numVals = numVals,
+                    prompts = prompts,
+                }
+            end
+
+            local GATE_OPEN_ATTRS = { "Open", "IsOpen", "Opened", "IsOpened", "Unlocked", "IsUnlocked", "Powered", "Active", "CanOpen" }
+            local GATE_NUM_ATTRS = { "Progress", "OpenProgress", "Percent", "Percentage", "Charge" }
+
+            local function readGateLeverStateFast(leverItem)
+                local sources = { leverItem.target }
+                if leverItem.source and leverItem.source ~= leverItem.target then
+                    table.insert(sources, leverItem.source)
+                end
+
+                for _, obj in ipairs(sources) do
                     if obj and obj.Parent then
-                        for _, attr in ipairs(openAttrs) do
+                        for _, attr in ipairs(GATE_OPEN_ATTRS) do
                             if obj:GetAttribute(attr) == true then
                                 return true, nil
                             end
                         end
-
-                        for _, attr in ipairs(numAttrs) do
+                        for _, attr in ipairs(GATE_NUM_ATTRS) do
                             local v = obj:GetAttribute(attr)
                             if type(v) == "number" and v > 0 then
                                 local maxV = obj:GetAttribute("MaxProgress") or (v <= 1 and 1 or 100)
@@ -1034,24 +1117,28 @@ local GAME_PROFILES = {
                                 return pct >= 100, pct
                             end
                         end
+                    end
+                end
 
-                        for _, desc in ipairs(obj:GetDescendants()) do
-                            if desc:IsA("BoolValue") and matchesAny(desc.Name, { "open", "opened", "unlocked", "powered", "active" }) then
-                                if desc.Value == true then
-                                    return true, nil
-                                end
-                            elseif (desc:IsA("NumberValue") or desc:IsA("IntValue")) and matchesAny(desc.Name, { "progress", "open", "percent" }) then
-                                local v = desc.Value
-                                if v > 0 then
-                                    local pct = (v <= 1) and math.floor(v * 100 + 0.5) or math.clamp(math.floor(v + 0.5), 0, 100)
-                                    return pct >= 100, pct
-                                end
-                            elseif desc:IsA("ProximityPrompt") and desc.Enabled then
-                                local actionLower = (desc.ActionText .. " " .. desc.ObjectText):lower()
-                                if actionLower:find("open", 1, true) or actionLower:find("gate", 1, true) or actionLower:find("escape", 1, true) or actionLower:find("pull", 1, true) then
-                                    return true, nil
-                                end
-                            end
+                for _, bObj in ipairs(leverItem.openBools) do
+                    if bObj and bObj.Parent and bObj.Value == true then
+                        return true, nil
+                    end
+                end
+
+                for _, nObj in ipairs(leverItem.numVals) do
+                    if nObj and nObj.Parent and nObj.Value > 0 then
+                        local v = nObj.Value
+                        local pct = (v <= 1) and math.floor(v * 100 + 0.5) or math.clamp(math.floor(v + 0.5), 0, 100)
+                        return pct >= 100, pct
+                    end
+                end
+
+                for _, pr in ipairs(leverItem.prompts) do
+                    if pr and pr.Parent and pr.Enabled then
+                        local actionLower = (pr.ActionText .. " " .. pr.ObjectText):lower()
+                        if actionLower:find("open", 1, true) or actionLower:find("gate", 1, true) or actionLower:find("escape", 1, true) or actionLower:find("pull", 1, true) then
+                            return true, nil
                         end
                     end
                 end
@@ -1059,87 +1146,106 @@ local GAME_PROFILES = {
                 return false, nil
             end
 
-            local function scanWorkspaceObjectives()
-                lastWorldScanTime = tick()
-                local foundGens = {}
-                local foundLevers = {}
-                local visitedGens = {}
-                local visitedLeverParts = {}
-
-                local function registerGateLever(leverTarget, anchorPart, stateSource)
-                    if not leverTarget or not anchorPart then return end
-                    if visitedLeverParts[leverTarget] or visitedLeverParts[anchorPart] then return end
-                    if isInLobbyHierarchy(anchorPart) then return end
-
-                    visitedLeverParts[leverTarget] = true
-                    visitedLeverParts[anchorPart] = true
-                    table.insert(foundLevers, {
-                        target = leverTarget,
-                        anchor = anchorPart,
-                        source = stateSource or leverTarget,
-                    })
+            -- Pemindaian ASINKRON BERTAHAP (Time-Sliced) agar 0% Frame Spike saat berjalan!
+            local function scanWorkspaceObjectivesAsync(forceRescan)
+                if isScanningWorld then
+                    if forceRescan then pendingRescan = true end
+                    return
                 end
+                isScanningWorld = true
 
-                for _, desc in ipairs(workspace:GetDescendants()) do
-                    if not isInsideAnyCharacter(desc) and not isInLobbyHierarchy(desc) then
-                        -- 1. Deteksi Generator (di luar Lobby)
-                        if desc:IsA("Model") and not visitedGens[desc] and isGeneratorName(desc.Name) then
-                            local hasGenAncestor = false
-                            local p = desc.Parent
-                            while p and p ~= workspace do
-                                if p:IsA("Model") and isGeneratorName(p.Name) then
-                                    hasGenAncestor = true
-                                    break
-                                end
-                                p = p.Parent
+                task.spawn(function()
+                    repeat
+                        pendingRescan = false
+                        local foundGens = {}
+                        local foundLevers = {}
+                        local visitedGens = {}
+                        local visitedLeverParts = {}
+
+                        local function registerGateLever(leverTarget, anchorPart, stateSource)
+                            if not leverTarget or not anchorPart then return end
+                            if visitedLeverParts[leverTarget] or visitedLeverParts[anchorPart] then return end
+                            if isInLobbyHierarchy(anchorPart) then return end
+
+                            visitedLeverParts[leverTarget] = true
+                            visitedLeverParts[anchorPart] = true
+                            table.insert(foundLevers, buildGateLeverCacheItem(leverTarget, anchorPart, stateSource))
+                        end
+
+                        local allDescendants = workspace:GetDescendants()
+                        local batchCounter = 0
+
+                        for _, desc in ipairs(allDescendants) do
+                            batchCounter += 1
+                            if batchCounter >= 750 then
+                                batchCounter = 0
+                                task.wait() -- Bagi beban ke frame berikutnya agar tidak lag!
+                                if not espMasterEnabled then break end
                             end
 
-                            if not hasGenAncestor and getModelAnchorPart(desc) then
-                                visitedGens[desc] = true
-                                table.insert(foundGens, desc)
+                            if desc and desc.Parent and not isInsideAnyCharacter(desc) and not isInLobbyHierarchy(desc) then
+                                if desc:IsA("Model") and not visitedGens[desc] and isGeneratorName(desc.Name) then
+                                    local hasGenAncestor = false
+                                    local p = desc.Parent
+                                    while p and p ~= workspace do
+                                        if p:IsA("Model") and isGeneratorName(p.Name) then
+                                            hasGenAncestor = true
+                                            break
+                                        end
+                                        p = p.Parent
+                                    end
+
+                                    if not hasGenAncestor then
+                                        local anchor = getModelAnchorPart(desc)
+                                        if anchor then
+                                            visitedGens[desc] = true
+                                            table.insert(foundGens, buildGeneratorCacheItem(desc, anchor))
+                                        end
+                                    end
+                                end
+
+                                if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
+                                    local promptText = desc:IsA("ProximityPrompt")
+                                        and (desc.ActionText .. " " .. desc.ObjectText .. " " .. desc.Name):lower()
+                                        or desc.Name:lower()
+
+                                    local inGateCtx, gateAncestor = hasGateContextInAncestors(desc)
+                                    local isGatePromptText = promptText:find("gate", 1, true)
+                                        or promptText:find("exit", 1, true)
+                                        or promptText:find("escape", 1, true)
+                                        or promptText:find("lever", 1, true)
+
+                                    if (inGateCtx or isGatePromptText) and not isGeneratorName(promptText) then
+                                        local leverTarget, anchorPart = resolveSingleLeverTarget(desc)
+                                        if leverTarget and anchorPart then
+                                            registerGateLever(leverTarget, anchorPart, gateAncestor or leverTarget)
+                                        end
+                                    end
+                                end
+
+                                if desc:IsA("BasePart") and matchesAny(desc.Name, LEVER_KEYWORDS) then
+                                    local inGateCtx, gateAncestor = hasGateContextInAncestors(desc)
+                                    if inGateCtx then
+                                        local leverTarget, anchorPart = resolveSingleLeverTarget(desc)
+                                        if leverTarget and anchorPart then
+                                            registerGateLever(leverTarget, anchorPart, gateAncestor or leverTarget)
+                                        end
+                                    end
+                                end
                             end
                         end
 
-                        -- 2. Deteksi Tuas Gate Berbasis Interaksi (ProximityPrompt / ClickDetector)
-                        --    Menjamin tidak pernah menyorot daun gerbang maupun pondasi tembok lobby!
-                        if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-                            local promptText = desc:IsA("ProximityPrompt")
-                                and (desc.ActionText .. " " .. desc.ObjectText .. " " .. desc.Name):lower()
-                                or desc.Name:lower()
+                        cachedGenerators = foundGens
+                        cachedGateLevers = foundLevers
+                        hasCompletedInitialScan = true
+                    until not pendingRescan
 
-                            local inGateCtx, gateAncestor = hasGateContextInAncestors(desc)
-                            local isGatePromptText = promptText:find("gate", 1, true)
-                                or promptText:find("exit", 1, true)
-                                or promptText:find("escape", 1, true)
-                                or promptText:find("lever", 1, true)
-
-                            if (inGateCtx or isGatePromptText) and not isGeneratorName(promptText) then
-                                local leverTarget, anchorPart = resolveSingleLeverTarget(desc)
-                                if leverTarget and anchorPart then
-                                    registerGateLever(leverTarget, anchorPart, gateAncestor or leverTarget)
-                                end
-                            end
-                        end
-
-                        -- 3. Deteksi Part Tuas Bernama Eksplisit di dalam konteks Gate/Exit (jika prompt dibuat dinamis saat endgame)
-                        if desc:IsA("BasePart") and matchesAny(desc.Name, LEVER_KEYWORDS) then
-                            local inGateCtx, gateAncestor = hasGateContextInAncestors(desc)
-                            if inGateCtx then
-                                local leverTarget, anchorPart = resolveSingleLeverTarget(desc)
-                                if leverTarget and anchorPart then
-                                    registerGateLever(leverTarget, anchorPart, gateAncestor or leverTarget)
-                                end
-                            end
-                        end
-                    end
-                end
-
-                cachedGenerators = foundGens
-                cachedGateLevers = foundLevers
+                    isScanningWorld = false
+                end)
             end
 
             -- ======================================================
-            -- PEMBERSIH & PEMBUAT VISUAL ESP (PLAYER, GEN & TUAS GATE)
+            -- PEMBERSIH & PEMBUAT VISUAL ESP (DIFF-UPDATED ANTI-LAG)
             -- ======================================================
             local function destroyEspForPlayer(targetPlr)
                 local entry = espEntries[targetPlr]
@@ -1189,6 +1295,7 @@ local GAME_PROFILES = {
                 table.clear(espEntries)
                 clearAllGeneratorEsp()
                 clearAllGateEsp()
+                hasCompletedInitialScan = false
             end
 
             local function getOrCreateEspEntry(targetPlr, char, headOrRoot)
@@ -1209,6 +1316,8 @@ local GAME_PROFILES = {
                     hl.Enabled = false
                     hl.Parent = char
                     entry.Highlight = hl
+                    entry.lastFill = nil
+                    entry.lastOutline = nil
                 end
 
                 if not entry.Billboard or not entry.Billboard.Parent or entry.Billboard.Adornee ~= headOrRoot then
@@ -1243,6 +1352,8 @@ local GAME_PROFILES = {
                     entry.Billboard = bb
                     entry.RoleLabel = roleLbl
                     entry.DistLabel = distLbl
+                    entry.lastRoleText = nil
+                    entry.lastDistText = nil
                 end
 
                 return entry
@@ -1261,11 +1372,13 @@ local GAME_PROFILES = {
                     hl.Name = "PK_GenESP"
                     hl.Adornee = genObj
                     hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                    hl.FillTransparency = 0.50
+                    hl.FillTransparency = 0.48
                     hl.OutlineTransparency = 0.0
                     hl.Enabled = false
                     hl.Parent = genObj
                     entry.Highlight = hl
+                    entry.lastFill = nil
+                    entry.lastOutline = nil
                 end
 
                 if not entry.Billboard or not entry.Billboard.Parent or entry.Billboard.Adornee ~= anchorPart then
@@ -1300,6 +1413,8 @@ local GAME_PROFILES = {
                     entry.Billboard = bb
                     entry.TitleLabel = titleLbl
                     entry.DistLabel = distLbl
+                    entry.lastTitleText = nil
+                    entry.lastDistText = nil
                 end
 
                 return entry
@@ -1323,6 +1438,8 @@ local GAME_PROFILES = {
                     hl.Enabled = false
                     hl.Parent = leverObj
                     entry.Highlight = hl
+                    entry.lastFill = nil
+                    entry.lastOutline = nil
                 end
 
                 if not entry.Billboard or not entry.Billboard.Parent or entry.Billboard.Adornee ~= anchorPart then
@@ -1357,6 +1474,8 @@ local GAME_PROFILES = {
                     entry.Billboard = bb
                     entry.TitleLabel = titleLbl
                     entry.DistLabel = distLbl
+                    entry.lastTitleText = nil
+                    entry.lastDistText = nil
                 end
 
                 return entry
@@ -1364,14 +1483,21 @@ local GAME_PROFILES = {
 
             ctx.TrackConnection(Players.PlayerRemoving:Connect(function(leavingPlr)
                 destroyEspForPlayer(leavingPlr)
+                roleCache[leavingPlr] = nil
             end))
 
+            local rescanDebounce = false
             ctx.TrackConnection(workspace.DescendantAdded:Connect(function(desc)
-                if espMasterEnabled and (espGeneratorEnabled or espGateEnabled) then
-                    if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") or isGeneratorName(desc.Name) or matchesAny(desc.Name, LEVER_KEYWORDS) then
-                        if tick() - lastWorldScanTime >= 1.0 then
-                            task.defer(scanWorkspaceObjectives)
-                        end
+                if not espMasterEnabled or (not espGeneratorEnabled and not espGateEnabled) then return end
+                if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") or (desc:IsA("Model") and isGeneratorName(desc.Name)) then
+                    if not rescanDebounce then
+                        rescanDebounce = true
+                        task.delay(1.2, function()
+                            rescanDebounce = false
+                            if espMasterEnabled then
+                                scanWorkspaceObjectivesAsync(false)
+                            end
+                        end)
                     end
                 end
             end))
@@ -1384,15 +1510,16 @@ local GAME_PROFILES = {
             ctx.RegisterCleanup(function()
                 espMasterEnabled = false
                 clearAllEsp()
+                table.clear(roleCache)
             end)
 
             -- ======================================================
-            -- LOOP PEMBARUAN ESP (IN-GAME, ANTRIAN & SPECTATE)
+            -- LOOP PEMBARUAN ESP ULTRA-RINGAN (ZERO-STUTTER)
             -- ======================================================
             local espAcc = 0
             ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
                 espAcc += dt
-                if espAcc < 0.08 then return end
+                if espAcc < 0.12 then return end
                 espAcc = 0
 
                 if not espMasterEnabled then
@@ -1408,6 +1535,7 @@ local GAME_PROFILES = {
 
                 local usedHighlightSlots = 0
                 local MAX_SAFE_HIGHLIGHTS = 28
+                local effectiveMaxDist = espDistanceLimitEnabled and espMaxDistance or math.huge
 
                 -- 1. PRIORITAS UTAMA: ESP KILLER (MERAH) & PLAYER (BIRU)
                 for _, targetPlr in ipairs(Players:GetPlayers()) do
@@ -1420,28 +1548,47 @@ local GAME_PROFILES = {
                             destroyEspForPlayer(targetPlr)
                         else
                             local distance = (root.Position - originPos).Magnitude
-                            local killerRole = classifyPlayerRole(targetPlr)
+                            local killerRole = getPlayerRoleCached(targetPlr)
                             local roleAllowed = (killerRole and espKillerEnabled) or ((not killerRole) and espPlayerEnabled)
 
-                            if roleAllowed and distance <= espMaxDistance and usedHighlightSlots < MAX_SAFE_HIGHLIGHTS then
+                            if roleAllowed and distance <= effectiveMaxDist and usedHighlightSlots < MAX_SAFE_HIGHLIGHTS then
                                 local anchorPart = char:FindFirstChild("Head") or root
                                 local entry = getOrCreateEspEntry(targetPlr, char, anchorPart)
 
                                 local fillColor = killerRole and COLOR_KILLER_FILL or COLOR_PLAYER_FILL
                                 local outlineColor = killerRole and COLOR_KILLER_OUTLINE or COLOR_PLAYER_OUTLINE
 
-                                entry.Highlight.FillColor = fillColor
-                                entry.Highlight.OutlineColor = outlineColor
-                                entry.Highlight.Enabled = true
+                                if entry.lastFill ~= fillColor then
+                                    entry.Highlight.FillColor = fillColor
+                                    entry.lastFill = fillColor
+                                end
+                                if entry.lastOutline ~= outlineColor then
+                                    entry.Highlight.OutlineColor = outlineColor
+                                    entry.lastOutline = outlineColor
+                                end
+                                if not entry.Highlight.Enabled then
+                                    entry.Highlight.Enabled = true
+                                end
                                 usedHighlightSlots += 1
 
                                 if espShowTag then
                                     local roleTag = killerRole and "[KILLER]" or "[PLAYER]"
-                                    entry.RoleLabel.TextColor3 = outlineColor
-                                    entry.RoleLabel.Text = string.format("%s %s", roleTag, targetPlr.DisplayName)
-                                    entry.DistLabel.Text = string.format("%.0f studs", distance)
-                                    entry.Billboard.Enabled = true
-                                else
+                                    local newRoleText = string.format("%s %s", roleTag, targetPlr.DisplayName)
+                                    local newDistText = string.format("%.0f studs", distance)
+
+                                    if entry.lastRoleText ~= newRoleText then
+                                        entry.RoleLabel.TextColor3 = outlineColor
+                                        entry.RoleLabel.Text = newRoleText
+                                        entry.lastRoleText = newRoleText
+                                    end
+                                    if entry.lastDistText ~= newDistText then
+                                        entry.DistLabel.Text = newDistText
+                                        entry.lastDistText = newDistText
+                                    end
+                                    if not entry.Billboard.Enabled then
+                                        entry.Billboard.Enabled = true
+                                    end
+                                elseif entry.Billboard.Enabled then
                                     entry.Billboard.Enabled = false
                                 end
                             else
@@ -1451,12 +1598,12 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- Refresh daftar Generator & Tuas Gate secara berkala
-                if (espGeneratorEnabled or espGateEnabled) and ((#cachedGenerators == 0 and #cachedGateLevers == 0) or (tick() - lastWorldScanTime >= 3.5)) then
-                    scanWorkspaceObjectives()
+                -- Jalankan scan asinkron hanya jika belum pernah scan sama sekali
+                if (espGeneratorEnabled or espGateEnabled) and not hasCompletedInitialScan and not isScanningWorld then
+                    scanWorkspaceObjectivesAsync(false)
                 end
 
-                -- 2. PRIORITAS KEDUA: ESP TUAS GATE SAJA (ANTI-GERBANG & ANTI-LOBBY)
+                -- 2. PRIORITAS KEDUA: ESP TUAS GATE SAJA
                 if not espGateEnabled then
                     clearAllGateEsp()
                 else
@@ -1465,52 +1612,73 @@ local GAME_PROFILES = {
                         local item = cachedGateLevers[i]
                         local leverObj = item.target
                         local anchor = item.anchor
-                        if not leverObj or not leverObj.Parent or not anchor or not anchor.Parent or isInLobbyHierarchy(anchor) then
+                        if not leverObj or not leverObj.Parent or not anchor or not anchor.Parent then
                             if leverObj then destroyEspForGate(leverObj) end
                             table.remove(cachedGateLevers, i)
                         else
                             local dist = (anchor.Position - originPos).Magnitude
-                            if dist <= espMaxDistance then
-                                table.insert(leverCandidates, {
-                                    obj = leverObj,
-                                    anchor = anchor,
-                                    source = item.source,
-                                    dist = dist,
-                                })
+                            if dist <= effectiveMaxDist then
+                                table.insert(leverCandidates, { item = item, dist = dist })
                             else
                                 destroyEspForGate(leverObj)
                             end
                         end
                     end
 
-                    table.sort(leverCandidates, function(a, b) return a.dist < b.dist end)
+                    if #leverCandidates > 1 then
+                        table.sort(leverCandidates, function(a, b) return a.dist < b.dist end)
+                    end
 
                     local activeLeverSet = {}
-                    for _, item in ipairs(leverCandidates) do
+                    for _, cand in ipairs(leverCandidates) do
                         if usedHighlightSlots >= MAX_SAFE_HIGHLIGHTS then break end
-                        local leverObj = item.obj
+                        local item = cand.item
+                        local leverObj = item.target
                         activeLeverSet[leverObj] = true
 
                         local entry = getOrCreateGateEspEntry(leverObj, item.anchor)
-                        local isOpen, openPct = getGateLeverState(leverObj, item.source)
+                        local isOpen, openPct = readGateLeverStateFast(item)
 
-                        entry.Highlight.FillColor = isOpen and COLOR_GATE_OPEN_FILL or COLOR_GATE_LOCKED_FILL
-                        entry.Highlight.OutlineColor = isOpen and COLOR_GATE_OPEN_OUTLINE or COLOR_GATE_LOCKED_OUTLINE
-                        entry.Highlight.Enabled = true
+                        local fillCol = isOpen and COLOR_GATE_OPEN_FILL or COLOR_GATE_LOCKED_FILL
+                        local outCol = isOpen and COLOR_GATE_OPEN_OUTLINE or COLOR_GATE_LOCKED_OUTLINE
+
+                        if entry.lastFill ~= fillCol then
+                            entry.Highlight.FillColor = fillCol
+                            entry.lastFill = fillCol
+                        end
+                        if entry.lastOutline ~= outCol then
+                            entry.Highlight.OutlineColor = outCol
+                            entry.lastOutline = outCol
+                        end
+                        if not entry.Highlight.Enabled then
+                            entry.Highlight.Enabled = true
+                        end
                         usedHighlightSlots += 1
 
                         if espShowTag then
-                            entry.TitleLabel.TextColor3 = isOpen and COLOR_GATE_OPEN_OUTLINE or COLOR_GATE_LOCKED_OUTLINE
+                            local newTitle
                             if isOpen then
-                                entry.TitleLabel.Text = "[TUAS GATE • OPEN]"
+                                newTitle = "[TUAS GATE • OPEN]"
                             elseif openPct ~= nil then
-                                entry.TitleLabel.Text = string.format("[TUAS GATE • %d%%]", openPct)
+                                newTitle = string.format("[TUAS GATE • %d%%]", openPct)
                             else
-                                entry.TitleLabel.Text = "[TUAS GATE]"
+                                newTitle = "[TUAS GATE]"
                             end
-                            entry.DistLabel.Text = string.format("%.0f studs", item.dist)
-                            entry.Billboard.Enabled = true
-                        else
+                            local newDist = string.format("%.0f studs", cand.dist)
+
+                            if entry.lastTitleText ~= newTitle then
+                                entry.TitleLabel.TextColor3 = outCol
+                                entry.TitleLabel.Text = newTitle
+                                entry.lastTitleText = newTitle
+                            end
+                            if entry.lastDistText ~= newDist then
+                                entry.DistLabel.Text = newDist
+                                entry.lastDistText = newDist
+                            end
+                            if not entry.Billboard.Enabled then
+                                entry.Billboard.Enabled = true
+                            end
+                        elseif entry.Billboard.Enabled then
                             entry.Billboard.Enabled = false
                         end
                     end
@@ -1522,59 +1690,83 @@ local GAME_PROFILES = {
                     end
                 end
 
-                -- 3. PRIORITAS KETIGA: ESP GENERATOR (WARNA KUNING)
+                -- 3. PRIORITAS KETIGA: ESP GENERATOR (KUNING -> HIJAU SAAT 100% SELESAI)
                 if not espGeneratorEnabled then
                     clearAllGeneratorEsp()
                 else
                     local genCandidates = {}
                     for i = #cachedGenerators, 1, -1 do
-                        local genObj = cachedGenerators[i]
-                        if not genObj or not genObj.Parent or isInLobbyHierarchy(genObj) then
-                            destroyEspForGenerator(genObj)
+                        local genItem = cachedGenerators[i]
+                        local genObj = genItem.obj
+                        local anchor = genItem.anchor
+                        if not genObj or not genObj.Parent or not anchor or not anchor.Parent then
+                            if genObj then destroyEspForGenerator(genObj) end
                             table.remove(cachedGenerators, i)
                         else
-                            local anchor = getModelAnchorPart(genObj)
-                            if anchor then
-                                local dist = (anchor.Position - originPos).Magnitude
-                                if dist <= espMaxDistance then
-                                    table.insert(genCandidates, { obj = genObj, anchor = anchor, dist = dist })
-                                else
-                                    destroyEspForGenerator(genObj)
-                                end
+                            local dist = (anchor.Position - originPos).Magnitude
+                            if dist <= effectiveMaxDist then
+                                table.insert(genCandidates, { item = genItem, dist = dist })
                             else
                                 destroyEspForGenerator(genObj)
                             end
                         end
                     end
 
-                    table.sort(genCandidates, function(a, b) return a.dist < b.dist end)
+                    if #genCandidates > 1 then
+                        table.sort(genCandidates, function(a, b) return a.dist < b.dist end)
+                    end
 
                     local activeGenSet = {}
-                    for _, item in ipairs(genCandidates) do
+                    for _, cand in ipairs(genCandidates) do
                         if usedHighlightSlots >= MAX_SAFE_HIGHLIGHTS then break end
-                        local genObj = item.obj
+                        local genItem = cand.item
+                        local genObj = genItem.obj
                         activeGenSet[genObj] = true
 
-                        local entry = getOrCreateGenEspEntry(genObj, item.anchor)
-                        local isDone, pct = getGeneratorProgressState(genObj)
+                        local entry = getOrCreateGenEspEntry(genObj, genItem.anchor)
+                        local isDone, pct = readGeneratorStateFast(genItem)
 
-                        entry.Highlight.FillColor = COLOR_GEN_FILL
-                        entry.Highlight.OutlineColor = COLOR_GEN_OUTLINE
-                        entry.Highlight.Enabled = true
+                        -- Jika progres mencapai 100% atau status selesai = true, ubah warna ke HIJAU!
+                        local fillCol = isDone and COLOR_GEN_DONE_FILL or COLOR_GEN_WORK_FILL
+                        local outCol = isDone and COLOR_GEN_DONE_OUTLINE or COLOR_GEN_WORK_OUTLINE
+
+                        if entry.lastFill ~= fillCol then
+                            entry.Highlight.FillColor = fillCol
+                            entry.lastFill = fillCol
+                        end
+                        if entry.lastOutline ~= outCol then
+                            entry.Highlight.OutlineColor = outCol
+                            entry.lastOutline = outCol
+                        end
+                        if not entry.Highlight.Enabled then
+                            entry.Highlight.Enabled = true
+                        end
                         usedHighlightSlots += 1
 
                         if espShowTag then
-                            entry.TitleLabel.TextColor3 = COLOR_GEN_OUTLINE
+                            local newTitle
                             if isDone then
-                                entry.TitleLabel.Text = "[GENERATOR • DONE]"
+                                newTitle = "[GENERATOR • 100% DONE]"
                             elseif pct ~= nil then
-                                entry.TitleLabel.Text = string.format("[GENERATOR • %d%%]", pct)
+                                newTitle = string.format("[GENERATOR • %d%%]", pct)
                             else
-                                entry.TitleLabel.Text = "[GENERATOR]"
+                                newTitle = "[GENERATOR]"
                             end
-                            entry.DistLabel.Text = string.format("%.0f studs", item.dist)
-                            entry.Billboard.Enabled = true
-                        else
+                            local newDist = string.format("%.0f studs", cand.dist)
+
+                            if entry.lastTitleText ~= newTitle then
+                                entry.TitleLabel.TextColor3 = outCol
+                                entry.TitleLabel.Text = newTitle
+                                entry.lastTitleText = newTitle
+                            end
+                            if entry.lastDistText ~= newDist then
+                                entry.DistLabel.Text = newDist
+                                entry.lastDistText = newDist
+                            end
+                            if not entry.Billboard.Enabled then
+                                entry.Billboard.Enabled = true
+                            end
+                        elseif entry.Billboard.Enabled then
                             entry.Billboard.Enabled = false
                         end
                     end
@@ -1594,10 +1786,10 @@ local GAME_PROFILES = {
 
             ctx.AddSectionHeader(espPage, "ESP • In-Game & Spectate")
 
-            ctx.AddToggle(espPage, "Aktifkan ESP", "Berfungsi saat bermain, antrian, maupun spectate", false, function(state)
+            ctx.AddToggle(espPage, "Aktifkan ESP", "Zero-stutter ESP • Aktif di game & spectate", false, function(state)
                 espMasterEnabled = state
                 if state then
-                    scanWorkspaceObjectives()
+                    scanWorkspaceObjectivesAsync(true)
                 else
                     clearAllEsp()
                 end
@@ -1611,10 +1803,10 @@ local GAME_PROFILES = {
                 espPlayerEnabled = state
             end)
 
-            ctx.AddToggle(espPage, "ESP Generator (Kuning)", "Sorot seluruh Generator berwarna kuning", true, function(state)
+            ctx.AddToggle(espPage, "ESP Generator (Kuning → Hijau)", "Kuning saat diperbaiki • Hijau saat 100% selesai", true, function(state)
                 espGeneratorEnabled = state
-                if state and espMasterEnabled then
-                    scanWorkspaceObjectives()
+                if state and espMasterEnabled and not hasCompletedInitialScan then
+                    scanWorkspaceObjectivesAsync(false)
                 elseif not state then
                     clearAllGeneratorEsp()
                 end
@@ -1622,8 +1814,8 @@ local GAME_PROFILES = {
 
             ctx.AddToggle(espPage, "ESP Tuas Gate (Ungu/Hijau)", "Hanya sorot tuas pembuka gate (tanpa gerbang/lobby)", true, function(state)
                 espGateEnabled = state
-                if state and espMasterEnabled then
-                    scanWorkspaceObjectives()
+                if state and espMasterEnabled and not hasCompletedInitialScan then
+                    scanWorkspaceObjectivesAsync(false)
                 elseif not state then
                     clearAllGateEsp()
                 end
@@ -1635,23 +1827,25 @@ local GAME_PROFILES = {
 
             ctx.AddSectionHeader(espPage, "Pengaturan Jarak & Diagnostik")
 
+            ctx.AddToggle(espPage, "Batasi Jarak ESP", "ON: Ikuti slider jarak • OFF: Deteksi seluruh map", true, function(state)
+                espDistanceLimitEnabled = state
+            end)
+
             ctx.AddSlider(espPage, "Batas Jarak ESP", 50, 2500, 1000, "STUDS", function(val)
                 espMaxDistance = val
             end)
 
             local diagBtn, diagSub
-            diagBtn, diagSub = ctx.AddActionButton(espPage, "Cek Role, Gen & Tuas", "Scan ulang map & cetak hierarki ke Console (F9)", "INSPECT", ctx.Theme.AccentDark, function()
-                scanWorkspaceObjectives()
+            diagBtn, diagSub = ctx.AddActionButton(espPage, "Scan Ulang & Cek Status", "Refresh objek map & cetak ke Console (F9)", "INSPECT", ctx.Theme.AccentDark, function()
+                table.clear(roleCache)
+                scanWorkspaceObjectivesAsync(true)
                 local _, isSpectating = resolveObserverPosition()
-                local summary = { isSpectating and "Mode:Spectate/Lobby" or "Mode:InGame" }
+                local summary = { isSpectating and "Spectate/Lobby" or "InGame" }
                 for _, plr in ipairs(Players:GetPlayers()) do
-                    local isK, reason = classifyPlayerRole(plr)
+                    local isK, reason = getPlayerRoleCached(plr)
                     local tName = plr.Team and plr.Team.Name or "NoTeam"
                     print(string.format("[Papma Keuh ESP] [%s] Team=%s | Role=%s (%s)", plr.Name, tName, isK and "KILLER" or "PLAYER", reason))
                     table.insert(summary, string.format("%s:%s", plr.Name, isK and "K" or "P"))
-                end
-                for idx, item in ipairs(cachedGateLevers) do
-                    print(string.format("[Papma Keuh Tuas #%d] Target=%s | FullName=%s", idx, item.target.Name, item.target:GetFullName()))
                 end
                 table.insert(summary, string.format("Gen:%d Tuas:%d", #cachedGenerators, #cachedGateLevers))
                 if diagSub then
@@ -2109,7 +2303,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.1)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.2)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -2623,7 +2817,7 @@ local infoPage = createTab("Info", "ℹ️", 5)
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.1)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.2)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -3493,7 +3687,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 4. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v4.1 • Precision Lever-Only ESP (Anti-Lobby & Gate)\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v4.2 • Zero-Stutter ESP (Gen 100% Green & Range Toggle)\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
