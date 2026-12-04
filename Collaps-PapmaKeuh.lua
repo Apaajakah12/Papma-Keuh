@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH v4.6 — SAFE ICON ENCODING & GUARANTEED UI RENDER
+    PAPMA KEUH v4.7 — VIOLENCE PROJECT AUTO PARRY & VISUAL RING
     Created & Owned by : Collaps
     ==========================================================
 ]]
@@ -20,9 +20,9 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- ==========================================================
--- PEMBERSIHAN TOTAL SISA ESP LAMA DI WORKSPACE (ANTI-DUPLIKAT)
+-- PEMBERSIHAN TOTAL SISA ESP & VISUAL RING LAMA DI WORKSPACE
 -- ==========================================================
-local LEGACY_ESP_NAMES = {
+local LEGACY_OBJECT_NAMES = {
     PK_BodyESP = true,
     PK_TagESP = true,
     PK_GenESP = true,
@@ -31,10 +31,11 @@ local LEGACY_ESP_NAMES = {
     PK_GateTagESP = true,
     PK_GateLeverESP = true,
     PK_GateLeverTagESP = true,
+    PK_ParryRadiusRing = true,
 }
 
 for _, inst in ipairs(workspace:GetDescendants()) do
-    if LEGACY_ESP_NAMES[inst.Name] then
+    if LEGACY_OBJECT_NAMES[inst.Name] then
         pcall(function() inst:Destroy() end)
     end
 end
@@ -700,13 +701,16 @@ local GAME_PROFILES = {
         end,
     },
 
-    -- 2. PROFIL: VIOLENCE PROJECT (DEDUP GATE ESP + GEOMETRIC AUTO-PERFECT)
+    -- 2. PROFIL: VIOLENCE PROJECT (AUTO-PARRY DAGGER + VISUAL RING + ESP)
     {
         Name = "Violence Project",
         PlaceIds = { 93978595733734 },
         GameId = 6739698191,
         IncludeBasic = true,
         BuildCustomFeatures = function(ctx)
+            -- ======================================================
+            -- BAGIAN A: GENERATOR AUTO-PERFECT SKILL CHECK
+            -- ======================================================
             local autoPerfectGenEnabled = false
             local skillCheckStatusLbl = nil
             local lastSkillCheckFire = 0
@@ -979,32 +983,8 @@ local GAME_PROFILES = {
             skillCheckStatusLbl = scSub
 
             -- ======================================================
-            -- MODUL ESP: DEDUP TUAS GATE + ZERO-STUTTER + GEN 100% GREEN
+            -- DETEKSI ROLE KILLER BERSAMA (DIPAKAI AUTO PARRY & ESP)
             -- ======================================================
-            local espMasterEnabled = false
-            local espKillerEnabled = true
-            local espPlayerEnabled = true
-            local espGeneratorEnabled = true
-            local espGateEnabled = true
-            local espShowTag = true
-            local espDistanceLimitEnabled = true
-            local espMaxDistance = 1000
-
-            local COLOR_KILLER_FILL = Color3.fromRGB(235, 35, 45)
-            local COLOR_KILLER_OUTLINE = Color3.fromRGB(255, 95, 105)
-            local COLOR_PLAYER_FILL = Color3.fromRGB(25, 135, 255)
-            local COLOR_PLAYER_OUTLINE = Color3.fromRGB(95, 195, 255)
-
-            local COLOR_GEN_WORK_FILL = Color3.fromRGB(255, 200, 20)
-            local COLOR_GEN_WORK_OUTLINE = Color3.fromRGB(255, 238, 95)
-            local COLOR_GEN_DONE_FILL = Color3.fromRGB(30, 225, 110)
-            local COLOR_GEN_DONE_OUTLINE = Color3.fromRGB(115, 255, 165)
-
-            local COLOR_GATE_LOCKED_FILL = Color3.fromRGB(185, 65, 255)
-            local COLOR_GATE_LOCKED_OUTLINE = Color3.fromRGB(215, 130, 255)
-            local COLOR_GATE_OPEN_FILL = Color3.fromRGB(35, 225, 145)
-            local COLOR_GATE_OPEN_OUTLINE = Color3.fromRGB(115, 255, 195)
-
             local SURVIVOR_KEYWORDS = {
                 "survivor", "victim", "innocent", "hider", "civilian", "citizen", "escape"
             }
@@ -1026,24 +1006,7 @@ local GAME_PROFILES = {
                 "knife", "machete", "chainsaw", "hatchet", "scythe", "cleaver", "bloody"
             }
 
-            local LOBBY_BLOCK_KEYWORDS = {
-                "lobby", "waiting", "intermission", "spawnbox", "pregame", "menu", "shop", "store"
-            }
-
-            local LEVER_KEYWORDS = {
-                "lever", "switch", "handle", "keypad", "panel", "console", "button", "tuas"
-            }
-
-            local espEntries = {}
-            local genEspEntries = {}
-            local gateEspEntries = {}
-
-            local cachedGenerators = {}
-            local cachedGateLevers = {}
             local roleCache = {}
-            local isScanningWorld = false
-            local hasCompletedInitialScan = false
-            local pendingRescan = false
 
             local function matchesAny(str, list)
                 if type(str) ~= "string" or str == "" then return false end
@@ -1054,62 +1017,6 @@ local GAME_PROFILES = {
                     end
                 end
                 return false
-            end
-
-            local function isInLobbyHierarchy(inst)
-                local cur = inst
-                while cur and cur ~= workspace do
-                    if matchesAny(cur.Name, LOBBY_BLOCK_KEYWORDS) then
-                        return true
-                    end
-                    cur = cur.Parent
-                end
-                return false
-            end
-
-            local function hasGateContextInAncestors(inst)
-                local cur = inst
-                while cur and cur ~= workspace do
-                    local lower = cur.Name:lower()
-                    if lower:find("gate", 1, true)
-                        or lower:find("exit", 1, true)
-                        or lower:find("escape", 1, true) then
-                        return true, cur
-                    end
-                    cur = cur.Parent
-                end
-                return false, nil
-            end
-
-            local function resolveObserverPosition()
-                local cam = workspace.CurrentCamera
-                local localChar = player.Character
-                local localRoot = localChar and localChar:FindFirstChild("HumanoidRootPart")
-
-                if cam then
-                    local camPos = cam.CFrame.Position
-                    local subj = cam.CameraSubject
-
-                    if subj then
-                        if subj:IsA("Humanoid") and localChar and not subj:IsDescendantOf(localChar) then
-                            return camPos, true
-                        elseif subj:IsA("BasePart") and localChar and not subj:IsDescendantOf(localChar) then
-                            return camPos, true
-                        end
-                    end
-
-                    if not localRoot then
-                        return camPos, true
-                    elseif (camPos - localRoot.Position).Magnitude > 35 then
-                        return camPos, true
-                    end
-                end
-
-                if localRoot then
-                    return localRoot.Position, false
-                end
-
-                return cam and cam.CFrame.Position or nil, true
             end
 
             local function computePlayerRoleUncached(targetPlr)
@@ -1209,6 +1116,485 @@ local GAME_PROFILES = {
                 local isK, reason = computePlayerRoleUncached(targetPlr)
                 roleCache[targetPlr] = { isKiller = isK, reason = reason, ts = now }
                 return isK, reason
+            end
+
+            -- ======================================================
+            -- BAGIAN B: AUTO PARRY DAGGER + RADIUS ARENA LINGKARAN
+            -- ======================================================
+            local autoParryEnabled = false
+            local parryShowRadiusRing = true
+            local parryRadiusStuds = 14
+            local parryAutoEquipDagger = true
+            local parryStatusLbl = nil
+
+            local lastParryExecTime = 0
+            local parryFlashUntil = 0
+            local lastKillerSwingTick = {}
+            local monitoredAnimators = {}
+            local parryRingFolder = nil
+            local parryRingSegments = {}
+            local RING_SEGMENT_COUNT = 48
+
+            local DAGGER_KEYWORDS = {
+                "dagger", "parry", "knife", "deflect", "block", "counter", "blade", "shiv", "dirk", "pisau", "belati"
+            }
+
+            local ATTACK_ANIM_KEYWORDS = {
+                "swing", "attack", "slash", "hit", "lunge", "stab", "strike", "punch", "m1", "chop", "cleave", "kill", "execute"
+            }
+
+            local RING_COLOR_IDLE = Color3.fromRGB(0, 210, 255)
+            local RING_COLOR_ALERT = Color3.fromRGB(245, 175, 55)
+            local RING_COLOR_PARRY = Color3.fromRGB(45, 210, 125)
+            local currentRingColor = nil
+
+            local function destroyParryRing()
+                if parryRingFolder and parryRingFolder.Parent then
+                    pcall(function() parryRingFolder:Destroy() end)
+                end
+                parryRingFolder = nil
+                table.clear(parryRingSegments)
+                currentRingColor = nil
+            end
+
+            local function ensureParryRing()
+                if parryRingFolder and parryRingFolder.Parent and #parryRingSegments == RING_SEGMENT_COUNT then
+                    return
+                end
+                destroyParryRing()
+
+                local folder = Instance.new("Folder")
+                folder.Name = "PK_ParryRadiusRing"
+                folder.Parent = workspace
+                parryRingFolder = folder
+
+                for i = 1, RING_SEGMENT_COUNT do
+                    local seg = Instance.new("Part")
+                    seg.Name = "RingSeg_" .. tostring(i)
+                    seg.Anchored = true
+                    seg.CanCollide = false
+                    seg.CanTouch = false
+                    seg.CanQuery = false
+                    seg.CastShadow = false
+                    seg.Material = Enum.Material.Neon
+                    seg.Transparency = 0.28
+                    seg.Color = RING_COLOR_IDLE
+                    seg.Size = Vector3.new(0.18, 0.12, 1.0)
+                    seg.Parent = folder
+                    parryRingSegments[i] = seg
+                end
+                currentRingColor = RING_COLOR_IDLE
+            end
+
+            local function updateParryRingTransform(centerPos, radius, ringColor)
+                ensureParryRing()
+                if not parryRingFolder then return end
+
+                local stepAngle = (math.pi * 2) / RING_SEGMENT_COUNT
+                local chordLen = (2 * radius * math.sin(stepAngle * 0.5)) + 0.08
+                local applyColor = (currentRingColor ~= ringColor)
+                if applyColor then
+                    currentRingColor = ringColor
+                end
+
+                for i = 1, RING_SEGMENT_COUNT do
+                    local seg = parryRingSegments[i]
+                    if seg and seg.Parent then
+                        local theta = (i - 0.5) * stepAngle
+                        local midX = centerPos.X + (math.cos(theta) * radius)
+                        local midZ = centerPos.Z + (math.sin(theta) * radius)
+                        local segPos = Vector3.new(midX, centerPos.Y, midZ)
+                        local tangent = Vector3.new(-math.sin(theta), 0, math.cos(theta))
+                        seg.Size = Vector3.new(0.16, 0.10, chordLen)
+                        seg.CFrame = CFrame.lookAt(segPos, segPos + tangent)
+                        if applyColor then
+                            seg.Color = ringColor
+                        end
+                    end
+                end
+            end
+
+            local function findPlayerDaggerTool()
+                local char = player.Character
+                if not char then return nil, false end
+
+                for _, item in ipairs(char:GetChildren()) do
+                    if item:IsA("Tool") and matchesAny(item.Name, DAGGER_KEYWORDS) then
+                        return item, true
+                    end
+                end
+
+                local backpack = player:FindFirstChild("Backpack")
+                if backpack then
+                    for _, item in ipairs(backpack:GetChildren()) do
+                        if item:IsA("Tool") and matchesAny(item.Name, DAGGER_KEYWORDS) then
+                            return item, false
+                        end
+                    end
+                end
+
+                return nil, false
+            end
+
+            local function executeAutoParryDagger(killerPlr, triggerSource)
+                local now = tick()
+                if (now - lastParryExecTime) < 0.85 then return false end
+
+                local char = player.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not char or not hum or hum.Health <= 0 then return false end
+
+                local daggerTool, isEquipped = findPlayerDaggerTool()
+                if not daggerTool then
+                    if parryStatusLbl then
+                        parryStatusLbl.Text = "Status: ⚠ Serangan terdeteksi, tetapi Dagger tidak ditemukan!"
+                    end
+                    return false
+                end
+
+                lastParryExecTime = now
+                parryFlashUntil = now + 0.55
+
+                if not isEquipped and parryAutoEquipDagger then
+                    pcall(function()
+                        hum:EquipTool(daggerTool)
+                    end)
+                end
+
+                -- 1. Aktivasi langsung via Tool API
+                pcall(function()
+                    daggerTool:Activate()
+                end)
+
+                -- 2. Simulasi klik kiri (MouseButton1) bila tool memakai input mouse
+                if VirtualInputManager then
+                    pcall(function()
+                        local cam = workspace.CurrentCamera
+                        local cx = cam and (cam.ViewportSize.X * 0.5) or 500
+                        local cy = cam and (cam.ViewportSize.Y * 0.5) or 300
+                        VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
+                        task.delay(0.03, function()
+                            pcall(function()
+                                VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
+                            end)
+                        end)
+                    end)
+                end
+
+                pcall(function()
+                    if mouse1press then
+                        mouse1press()
+                        task.delay(0.03, function()
+                            if mouse1release then mouse1release() end
+                        end)
+                    end
+                end)
+
+                -- 3. Jika dagger memiliki RemoteEvent/Bindable internal, trigger aman
+                for _, desc in ipairs(daggerTool:GetDescendants()) do
+                    if desc:IsA("RemoteEvent") then
+                        local rLower = desc.Name:lower()
+                        if rLower:find("parry", 1, true) or rLower:find("block", 1, true) or rLower:find("use", 1, true) or rLower:find("activate", 1, true) then
+                            pcall(function() desc:FireServer() end)
+                        end
+                    end
+                end
+
+                if parryStatusLbl then
+                    parryStatusLbl.Text = string.format("Status: ✓ AUTO PARRY AKTIF! (%s • %s)", killerPlr.DisplayName, triggerSource)
+                end
+                return true
+            end
+
+            local function bindKillerCharacterMonitors(targetPlr, char)
+                if not targetPlr or targetPlr == player or not char then return end
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if not hum then return end
+
+                local animator = hum:FindFirstChildOfClass("Animator") or hum
+                if monitoredAnimators[animator] then return end
+
+                local conns = {}
+                monitoredAnimators[animator] = conns
+
+                table.insert(conns, animator.AnimationPlayed:Connect(function(track)
+                    if not autoParryEnabled then return end
+                    if not getPlayerRoleCached(targetPlr) then return end
+
+                    local animName = (track.Name or "")
+                    local animId = (track.Animation and track.Animation.Name or "")
+                    local combined = (animName .. " " .. animId):lower()
+
+                    if matchesAny(combined, ATTACK_ANIM_KEYWORDS) or track.Priority == Enum.AnimationPriority.Action or track.Priority == Enum.AnimationPriority.Action2 or track.Priority == Enum.AnimationPriority.Action3 or track.Priority == Enum.AnimationPriority.Action4 then
+                        lastKillerSwingTick[targetPlr] = { ts = tick(), src = "Anim:" .. (animName ~= "" and animName or "Action") }
+                    end
+                end))
+
+                local function hookWeaponTool(tool)
+                    if not tool:IsA("Tool") then return end
+                    table.insert(conns, tool.Activated:Connect(function()
+                        if not autoParryEnabled then return end
+                        if not getPlayerRoleCached(targetPlr) then return end
+                        lastKillerSwingTick[targetPlr] = { ts = tick(), src = "Tool:" .. tool.Name }
+                    end))
+                end
+
+                for _, child in ipairs(char:GetChildren()) do
+                    hookWeaponTool(child)
+                end
+                table.insert(conns, char.ChildAdded:Connect(hookWeaponTool))
+
+                table.insert(conns, char.AncestryChanged:Connect(function(_, newParent)
+                    if not newParent and monitoredAnimators[animator] then
+                        for _, c in ipairs(monitoredAnimators[animator]) do
+                            if c.Connected then c:Disconnect() end
+                        end
+                        monitoredAnimators[animator] = nil
+                    end
+                end))
+            end
+
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= player then
+                    if plr.Character then
+                        bindKillerCharacterMonitors(plr, plr.Character)
+                    end
+                    ctx.TrackConnection(plr.CharacterAdded:Connect(function(newChar)
+                        bindKillerCharacterMonitors(plr, newChar)
+                    end))
+                end
+            end
+
+            ctx.TrackConnection(Players.PlayerAdded:Connect(function(newPlr)
+                if newPlr ~= player then
+                    ctx.TrackConnection(newPlr.CharacterAdded:Connect(function(newChar)
+                        bindKillerCharacterMonitors(newPlr, newChar)
+                    end))
+                end
+            end))
+
+            ctx.TrackConnection(Players.PlayerRemoving:Connect(function(leavingPlr)
+                lastKillerSwingTick[leavingPlr] = nil
+            end))
+
+            ctx.TrackConnection(RunService.RenderStepped:Connect(function()
+                if not autoParryEnabled then
+                    destroyParryRing()
+                    return
+                end
+
+                local char = player.Character
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                if not char or not root or not hum or hum.Health <= 0 then
+                    destroyParryRing()
+                    return
+                end
+
+                local now = tick()
+                local myPos = root.Position
+                local killerInsideRadius = false
+
+                for _, targetPlr in ipairs(Players:GetPlayers()) do
+                    if targetPlr ~= player then
+                        local kChar = targetPlr.Character
+                        local kRoot = kChar and kChar:FindFirstChild("HumanoidRootPart")
+                        local kHum = kChar and kChar:FindFirstChildOfClass("Humanoid")
+                        if kChar and kRoot and kHum and kHum.Health > 0 then
+                            local isKiller = getPlayerRoleCached(targetPlr)
+                            if isKiller then
+                                local dist = (kRoot.Position - myPos).Magnitude
+                                if dist <= parryRadiusStuds then
+                                    killerInsideRadius = true
+
+                                    -- Cek 1: Event ayunan animasi / tool dalam 0.35 detik terakhir
+                                    local swingData = lastKillerSwingTick[targetPlr]
+                                    if swingData and (now - swingData.ts) <= 0.35 then
+                                        lastKillerSwingTick[targetPlr] = nil
+                                        executeAutoParryDagger(targetPlr, swingData.src)
+                                        break
+                                    end
+
+                                    -- Cek 2: Atribut serangan aktif pada karakter / senjata Killer
+                                    local attrSwing = kChar:GetAttribute("Attacking")
+                                        or kChar:GetAttribute("IsAttacking")
+                                        or kChar:GetAttribute("Swinging")
+                                        or kChar:GetAttribute("IsSwinging")
+                                    if attrSwing == true then
+                                        executeAutoParryDagger(targetPlr, "Attr:Attacking")
+                                        break
+                                    end
+
+                                    -- Cek 3: Lunge serangan jarak dekat (Killer menerjang cepat ke arah player)
+                                    local toMe = myPos - kRoot.Position
+                                    if toMe.Magnitude > 0.01 and dist <= math.min(parryRadiusStuds, 9.5) then
+                                        local kVel = kRoot.AssemblyLinearVelocity
+                                        local approachSpeed = kVel:Dot(toMe.Unit)
+                                        if approachSpeed >= 27 then
+                                            executeAutoParryDagger(targetPlr, "LungeHit")
+                                            break
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+
+                if parryShowRadiusRing then
+                    local footY = myPos.Y - (hum.HipHeight + (root.Size.Y * 0.5)) + 0.12
+                    local ringColor = RING_COLOR_IDLE
+                    if now < parryFlashUntil then
+                        ringColor = RING_COLOR_PARRY
+                    elseif killerInsideRadius then
+                        ringColor = RING_COLOR_ALERT
+                    end
+                    updateParryRingTransform(Vector3.new(myPos.X, footY, myPos.Z), parryRadiusStuds, ringColor)
+                else
+                    destroyParryRing()
+                end
+            end))
+
+            ctx.AddSectionHeader(ctx.PlayerPage, "Auto Parry Dagger • Violence Project")
+
+            ctx.AddToggle(ctx.PlayerPage, "Aktifkan Auto Parry Dagger", "Tangkal otomatis saat Killer memukul di dalam radius", false, function(state)
+                autoParryEnabled = state
+                table.clear(lastKillerSwingTick)
+                if not state then
+                    destroyParryRing()
+                end
+                if parryStatusLbl then
+                    parryStatusLbl.Text = state
+                        and string.format("Status: Siaga (Radius %d studs) • Menunggu serangan Killer...", parryRadiusStuds)
+                        or "Status: Non-aktif"
+                end
+            end)
+
+            ctx.AddToggle(ctx.PlayerPage, "Tampilkan Radius Lingkaran", "Visual cincin area parry di sekitar kaki karakter", true, function(state)
+                parryShowRadiusRing = state
+                if not state then
+                    destroyParryRing()
+                end
+            end)
+
+            ctx.AddToggle(ctx.PlayerPage, "Auto Equip Dagger", "Otomatis pegang Dagger dari tas saat Killer menyerang", true, function(state)
+                parryAutoEquipDagger = state
+            end)
+
+            ctx.AddSlider(ctx.PlayerPage, "Jangkauan Radius Parry", 6, 30, 14, "STUDS", function(val)
+                parryRadiusStuds = val
+                if autoParryEnabled and parryStatusLbl and tick() > parryFlashUntil then
+                    parryStatusLbl.Text = string.format("Status: Siaga (Radius %d studs) • Menunggu serangan Killer...", parryRadiusStuds)
+                end
+            end)
+
+            local _, pSub = ctx.AddInfoBanner(
+                ctx.PlayerPage,
+                "Status: Non-aktif • Atur radius & aktifkan Auto Parry Dagger.",
+                ctx.Theme.AccentDark,
+                ctx.Theme.TextMuted
+            )
+            parryStatusLbl = pSub
+
+            -- ======================================================
+            -- BAGIAN C: MODUL ESP (DEDUP TUAS GATE + ZERO-STUTTER)
+            -- ======================================================
+            local espMasterEnabled = false
+            local espKillerEnabled = true
+            local espPlayerEnabled = true
+            local espGeneratorEnabled = true
+            local espGateEnabled = true
+            local espShowTag = true
+            local espDistanceLimitEnabled = true
+            local espMaxDistance = 1000
+
+            local COLOR_KILLER_FILL = Color3.fromRGB(235, 35, 45)
+            local COLOR_KILLER_OUTLINE = Color3.fromRGB(255, 95, 105)
+            local COLOR_PLAYER_FILL = Color3.fromRGB(25, 135, 255)
+            local COLOR_PLAYER_OUTLINE = Color3.fromRGB(95, 195, 255)
+
+            local COLOR_GEN_WORK_FILL = Color3.fromRGB(255, 200, 20)
+            local COLOR_GEN_WORK_OUTLINE = Color3.fromRGB(255, 238, 95)
+            local COLOR_GEN_DONE_FILL = Color3.fromRGB(30, 225, 110)
+            local COLOR_GEN_DONE_OUTLINE = Color3.fromRGB(115, 255, 165)
+
+            local COLOR_GATE_LOCKED_FILL = Color3.fromRGB(185, 65, 255)
+            local COLOR_GATE_LOCKED_OUTLINE = Color3.fromRGB(215, 130, 255)
+            local COLOR_GATE_OPEN_FILL = Color3.fromRGB(35, 225, 145)
+            local COLOR_GATE_OPEN_OUTLINE = Color3.fromRGB(115, 255, 195)
+
+            local LOBBY_BLOCK_KEYWORDS = {
+                "lobby", "waiting", "intermission", "spawnbox", "pregame", "menu", "shop", "store"
+            }
+
+            local LEVER_KEYWORDS = {
+                "lever", "switch", "handle", "keypad", "panel", "console", "button", "tuas"
+            }
+
+            local espEntries = {}
+            local genEspEntries = {}
+            local gateEspEntries = {}
+
+            local cachedGenerators = {}
+            local cachedGateLevers = {}
+            local isScanningWorld = false
+            local hasCompletedInitialScan = false
+            local pendingRescan = false
+
+            local function isInLobbyHierarchy(inst)
+                local cur = inst
+                while cur and cur ~= workspace do
+                    if matchesAny(cur.Name, LOBBY_BLOCK_KEYWORDS) then
+                        return true
+                    end
+                    cur = cur.Parent
+                end
+                return false
+            end
+
+            local function hasGateContextInAncestors(inst)
+                local cur = inst
+                while cur and cur ~= workspace do
+                    local lower = cur.Name:lower()
+                    if lower:find("gate", 1, true)
+                        or lower:find("exit", 1, true)
+                        or lower:find("escape", 1, true) then
+                        return true, cur
+                    end
+                    cur = cur.Parent
+                end
+                return false, nil
+            end
+
+            local function resolveObserverPosition()
+                local cam = workspace.CurrentCamera
+                local localChar = player.Character
+                local localRoot = localChar and localChar:FindFirstChild("HumanoidRootPart")
+
+                if cam then
+                    local camPos = cam.CFrame.Position
+                    local subj = cam.CameraSubject
+
+                    if subj then
+                        if subj:IsA("Humanoid") and localChar and not subj:IsDescendantOf(localChar) then
+                            return camPos, true
+                        elseif subj:IsA("BasePart") and localChar and not subj:IsDescendantOf(localChar) then
+                            return camPos, true
+                        end
+                    end
+
+                    if not localRoot then
+                        return camPos, true
+                    elseif (camPos - localRoot.Position).Magnitude > 35 then
+                        return camPos, true
+                    end
+                end
+
+                if localRoot then
+                    return localRoot.Position, false
+                end
+
+                return cam and cam.CFrame.Position or nil, true
             end
 
             local function isGeneratorName(name)
@@ -1835,9 +2221,18 @@ local GAME_PROFILES = {
             ctx.RegisterCleanup(function()
                 espMasterEnabled = false
                 autoPerfectGenEnabled = false
+                autoParryEnabled = false
+                destroyParryRing()
+                for anim, conns in pairs(monitoredAnimators) do
+                    for _, c in ipairs(conns) do
+                        if c.Connected then c:Disconnect() end
+                    end
+                    monitoredAnimators[anim] = nil
+                end
                 clearAllEsp()
                 table.clear(roleCache)
                 table.clear(rotSnapshot)
+                table.clear(lastKillerSwingTick)
             end)
 
             local espAcc = 0
@@ -2631,7 +3026,7 @@ if loaderFrame and loaderFrame.Parent then
 end
 
 -- ==========================================================
--- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.6)
+-- TAHAP 3: COMPACT MINIMALIST HUB (PAPMA KEUH v4.7)
 -- ==========================================================
 local floatingBtn = Instance.new("TextButton", screenGui)
 floatingBtn.Position = UDim2.new(0, 16, 0, 58)
@@ -3139,13 +3534,12 @@ local playerPage, selectPlayerTab = createTab("Player", "👤", 1)
 local settingsPage = createTab("Settings", "⚙", 3)
 local infoPage = createTab("Info", "ℹ", 4)
 
--- Aktifkan langsung tab Player sejak awal agar tidak pernah kosong
 selectPlayerTab()
 
 if activeGameProfile then
     addInfoBanner(
         playerPage,
-        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.6)", activeGameProfile.Name),
+        string.format("✓ Game Terdeteksi: %s (Profile Aktif v4.7)", activeGameProfile.Name),
         THEME.Success,
         THEME.Success
     )
@@ -3779,7 +4173,7 @@ trackConnection(UserInputService.InputBegan:Connect(function(input, gameProcesse
 end))
 
 -- ----------------------------------------------------------
--- 2. KATEGORI: SETTINGS (TANPA FITUR EXECUTOR)
+-- 2. KATEGORI: SETTINGS
 -- ----------------------------------------------------------
 addSectionHeader(settingsPage, "Utilitas Sistem")
 
@@ -3881,7 +4275,7 @@ local modalDesc = Instance.new("TextLabel", confirmModal)
 modalDesc.Position = UDim2.new(0, 14, 0, 34)
 modalDesc.Size = UDim2.new(1, -28, 0, 48)
 modalDesc.BackgroundTransparency = 1
-modalDesc.Text = "Apakah kamu yakin ingin menutup Papma Keuh? Semua efek aktif (Speed, Fly, Noclip, ESP, dll.) akan otomatis dimatikan dan kembali normal."
+modalDesc.Text = "Apakah kamu yakin ingin menutup Papma Keuh? Semua efek aktif (Speed, Fly, Noclip, Auto Parry, ESP, dll.) akan otomatis dimatikan dan kembali normal."
 modalDesc.TextColor3 = THEME.TextMuted
 modalDesc.TextWrapped = true
 modalDesc.TextXAlignment = Enum.TextXAlignment.Left
@@ -3941,7 +4335,7 @@ addActionButton(settingsPage, "Tutup Permanen", "Matikan semua efek & hapus GUI"
 -- 3. KATEGORI: INFO
 -- ----------------------------------------------------------
 addSectionHeader(infoPage, "Tentang")
-addInfoBanner(infoPage, "⚡ Papma Keuh v4.6 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
+addInfoBanner(infoPage, "⚡ Papma Keuh v4.7 • Anti-GUI Wipe Protection & Clean Hub\nOwner & Developer: Collaps", THEME.Accent)
 
 addSectionHeader(infoPage, "Status Deteksi Game")
 local detectSummary = activeGameProfile
