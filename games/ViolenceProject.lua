@@ -1,6 +1,6 @@
 --[[
     ==========================================================
-    PAPMA KEUH MODULE — VIOLENCE PROJECT (PARRY & ESP)
+    PAPMA KEUH MODULE — VIOLENCE PROJECT (PARRY, KILLER & ESP)
     Repository Path : games/ViolenceProject.lua
     ==========================================================
 ]]
@@ -12,6 +12,7 @@ return function(ctx)
 
     local Players = game:GetService("Players")
     local RunService = game:GetService("RunService")
+    local Lighting = game:GetService("Lighting")
     local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
     local player = ctx.Player or Players.LocalPlayer
@@ -20,7 +21,7 @@ return function(ctx)
     local sendUniversalClick = ctx.Utils.SendClick
 
     -- ======================================================
-    -- DETEKSI ROLE KILLER INSTAN (ZERO-DELAY UNTUK PARRY & ESP)
+    -- DETEKSI ROLE KILLER INSTAN (ZERO-DELAY UNTUK PARRY, KILLER & ESP)
     -- ======================================================
     local SURVIVOR_KEYWORDS = { "survivor", "victim", "innocent", "hider", "civilian", "citizen", "escape" }
     local KILLER_KEYWORDS = { "killer", "murder", "slasher", "monster", "hunter", "beast", "infected", "stalker", "fiend", "demon", "psycho", "butcher", "entity" }
@@ -205,7 +206,6 @@ return function(ctx)
         end
     end
 
-    -- Perlindungan Anti-Void Wajib saat Auto Parry aktif
     local function enforceAntiVoidFloor(char, root, hum)
         if not autoParryEnabled or not char or not root or not hum then return end
         local filterList = { char }
@@ -282,7 +282,6 @@ return function(ctx)
             end
         end
 
-        -- Trigger input universal mengikuti pengaturan bawaan game pemain
         sendUniversalKey(Enum.KeyCode.E, 0x45)
         sendUniversalKey(Enum.KeyCode.Q, 0x51)
         sendUniversalClick()
@@ -456,7 +455,278 @@ return function(ctx)
     parryStatusLbl = pSub
 
     -- ======================================================
-    -- BAGIAN B: MODUL ESP (NAMA BERSIH MERAH/BIRU + ZERO-STUTTER)
+    -- BAGIAN B: FITUR KHUSUS KILLER (ANTI-FLASH & ANTI-SLOW TERPISAH)
+    -- ======================================================
+    local killerAntiFlashEnabled = false
+    local killerAntiSlowEnabled = false
+
+    local FLASH_GUI_KEYWORDS = {
+        "flash", "blind", "whiteout", "white", "stun", "glare", "light",
+        "flare", "bang", "daze", "smoke", "burn", "eye", "beam", "bright"
+    }
+    local BLIND_ATTR_KEYWORDS = { "blind", "flash", "whiteout", "glare", "daze" }
+    local SLOW_ATTR_KEYWORDS = { "slow", "hinder", "stun", "freeze", "trap", "snare", "web", "cripple", "parry", "dagger" }
+
+    local baselineExposure = Lighting.ExposureCompensation
+    local baselinePostFx = {}
+    local hiddenFlashGuis = {}
+    local killerNormalWalkSpeed = 16
+    local activeWalkSpeedConn = nil
+
+    local function captureLightingBaseline()
+        baselineExposure = Lighting.ExposureCompensation
+        table.clear(baselinePostFx)
+        for _, inst in ipairs(Lighting:GetDescendants()) do
+            if inst:IsA("ColorCorrectionEffect") then
+                baselinePostFx[inst] = {
+                    Brightness = inst.Brightness,
+                    Contrast = inst.Contrast,
+                    Saturation = inst.Saturation,
+                    TintColor = inst.TintColor,
+                    Enabled = inst.Enabled,
+                }
+            elseif inst:IsA("BlurEffect") then
+                baselinePostFx[inst] = { Size = inst.Size, Enabled = inst.Enabled }
+            elseif inst:IsA("BloomEffect") then
+                baselinePostFx[inst] = { Intensity = inst.Intensity, Size = inst.Size, Threshold = inst.Threshold, Enabled = inst.Enabled }
+            end
+        end
+    end
+
+    local function restoreLightingBaseline()
+        pcall(function() Lighting.ExposureCompensation = baselineExposure end)
+        for inst, props in pairs(baselinePostFx) do
+            if inst and inst.Parent then
+                pcall(function()
+                    for k, v in pairs(props) do
+                        inst[k] = v
+                    end
+                end)
+            end
+        end
+        for guiObj, origState in pairs(hiddenFlashGuis) do
+            if guiObj and guiObj.Parent then
+                pcall(function()
+                    if origState.Visible ~= nil then guiObj.Visible = origState.Visible end
+                    if origState.BackgroundTransparency ~= nil then guiObj.BackgroundTransparency = origState.BackgroundTransparency end
+                    if origState.ImageTransparency ~= nil then guiObj.ImageTransparency = origState.ImageTransparency end
+                end)
+            end
+        end
+        table.clear(hiddenFlashGuis)
+    end
+
+    local function isBrightWhiteColor(col)
+        return col and (col.R >= 0.82 and col.G >= 0.82 and col.B >= 0.72)
+    end
+
+    local function neutralizeFlashOverlay(guiObj)
+        if not guiObj or not guiObj.Parent or guiObj:IsDescendantOf(ctx.PlayerPage) then return end
+        -- Jangan sentuh GUI milik Papma Keuh sendiri
+        local ancestorGui = guiObj:FindFirstAncestorOfClass("ScreenGui")
+        if ancestorGui and ancestorGui.Name == "PapmaKeuhModern" then return end
+
+        if guiObj:IsA("Frame") or guiObj:IsA("ImageLabel") or guiObj:IsA("CanvasGroup") then
+            local nameMatch = matchesAny(guiObj.Name, FLASH_GUI_KEYWORDS) or (ancestorGui and matchesAny(ancestorGui.Name, FLASH_GUI_KEYWORDS))
+            local sizeScaleX = guiObj.Size.X.Scale
+            local sizeScaleY = guiObj.Size.Y.Scale
+            local isFullscreen = (sizeScaleX >= 0.85 and sizeScaleY >= 0.85)
+            local isWhiteBg = isBrightWhiteColor(guiObj.BackgroundColor3) and guiObj.BackgroundTransparency < 0.82
+
+            if (nameMatch and (isFullscreen or isWhiteBg)) or (isFullscreen and isWhiteBg) then
+                if not hiddenFlashGuis[guiObj] then
+                    hiddenFlashGuis[guiObj] = {
+                        Visible = guiObj.Visible,
+                        BackgroundTransparency = guiObj.BackgroundTransparency,
+                        ImageTransparency = guiObj:IsA("ImageLabel") and guiObj.ImageTransparency or nil,
+                    }
+                end
+                if guiObj.Visible then guiObj.Visible = false end
+                guiObj.BackgroundTransparency = 1
+                if guiObj:IsA("ImageLabel") then guiObj.ImageTransparency = 1 end
+            end
+        end
+    end
+
+    local function sweepAntiFlash()
+        if not killerAntiFlashEnabled then return end
+
+        -- 1. Netralkan lonjakan pencahayaan putih (Senter / Flashbang / Flare)
+        if Lighting.ExposureCompensation > (baselineExposure + 0.35) then
+            Lighting.ExposureCompensation = baselineExposure
+        end
+
+        for _, inst in ipairs(Lighting:GetDescendants()) do
+            if inst:IsA("ColorCorrectionEffect") and inst.Enabled then
+                local base = baselinePostFx[inst]
+                if base then
+                    if inst.Brightness > (base.Brightness + 0.15) then inst.Brightness = base.Brightness end
+                    if isBrightWhiteColor(inst.TintColor) and not isBrightWhiteColor(base.TintColor) then
+                        inst.TintColor = base.TintColor
+                    end
+                    if inst.Contrast > (base.Contrast + 0.35) then inst.Contrast = base.Contrast end
+                else
+                    -- Efek baru yang disuntikkan saat senter / flashbang mengenai Killer
+                    if inst.Brightness > 0.15 or isBrightWhiteColor(inst.TintColor) or matchesAny(inst.Name, FLASH_GUI_KEYWORDS) then
+                        inst.Enabled = false
+                    end
+                end
+            elseif inst:IsA("BlurEffect") and inst.Enabled then
+                local base = baselinePostFx[inst]
+                if base then
+                    if inst.Size > (base.Size + 3) then inst.Size = base.Size end
+                elseif inst.Size > 3 or matchesAny(inst.Name, FLASH_GUI_KEYWORDS) then
+                    inst.Enabled = false
+                end
+            elseif inst:IsA("BloomEffect") and inst.Enabled then
+                local base = baselinePostFx[inst]
+                if base then
+                    if inst.Intensity > (base.Intensity + 0.5) then inst.Intensity = base.Intensity end
+                elseif inst.Intensity > 1.2 or matchesAny(inst.Name, FLASH_GUI_KEYWORDS) then
+                    inst.Enabled = false
+                end
+            end
+        end
+
+        -- 2. Netralkan lapisan layar putih di PlayerGui
+        local pGui = player:FindFirstChild("PlayerGui")
+        if pGui then
+            for _, desc in ipairs(pGui:GetDescendants()) do
+                neutralizeFlashOverlay(desc)
+            end
+        end
+
+        -- 3. Netralkan atribut/status buta di karakter & player
+        local char = player.Character
+        for _, scope in ipairs({ player, char }) do
+            if scope then
+                for attrName, attrVal in pairs(scope:GetAttributes()) do
+                    if matchesAny(attrName, BLIND_ATTR_KEYWORDS) then
+                        if type(attrVal) == "boolean" and attrVal == true then
+                            scope:SetAttribute(attrName, false)
+                        elseif type(attrVal) == "number" and attrVal > 0 then
+                            scope:SetAttribute(attrName, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function bindCharacterAntiSlow(char)
+        if activeWalkSpeedConn then
+            activeWalkSpeedConn:Disconnect()
+            activeWalkSpeedConn = nil
+        end
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+        if not hum then return end
+
+        if hum.WalkSpeed >= 16 then
+            killerNormalWalkSpeed = hum.WalkSpeed
+        else
+            killerNormalWalkSpeed = 16
+        end
+
+        activeWalkSpeedConn = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+            if not killerAntiSlowEnabled then return end
+            local currentSpd = hum.WalkSpeed
+            if currentSpd >= killerNormalWalkSpeed then
+                -- Rekam kecepatan normal terbaru jika lebih tinggi (mis. saat bloodlust / skill speed)
+                if currentSpd <= 32 then
+                    killerNormalWalkSpeed = currentSpd
+                end
+            elseif currentSpd < killerNormalWalkSpeed then
+                -- Pulihkan seketika jika Survivor memperlambat / men-stun Killer via senter, flashbang, dagger, atau trap
+                hum.WalkSpeed = killerNormalWalkSpeed
+            end
+        end)
+    end
+
+    if player.Character then bindCharacterAntiSlow(player.Character) end
+    ctx.TrackConnection(player.CharacterAdded:Connect(function(newChar)
+        killerNormalWalkSpeed = 16
+        bindCharacterAntiSlow(newChar)
+    end))
+
+    ctx.TrackConnection(Lighting.DescendantAdded:Connect(function()
+        if killerAntiFlashEnabled then
+            task.defer(sweepAntiFlash)
+        end
+    end))
+
+    ctx.TrackConnection(RunService.RenderStepped:Connect(function()
+        if killerAntiFlashEnabled then
+            sweepAntiFlash()
+        end
+    end))
+
+    ctx.TrackConnection(RunService.Heartbeat:Connect(function()
+        if not killerAntiSlowEnabled then return end
+        local char = player.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 then return end
+
+        -- Pertahankan kecepatan normal Killer dari efek slow senter / flashbang / parry / trap
+        if hum.WalkSpeed < killerNormalWalkSpeed then
+            hum.WalkSpeed = killerNormalWalkSpeed
+        elseif hum.WalkSpeed > killerNormalWalkSpeed and hum.WalkSpeed <= 32 then
+            killerNormalWalkSpeed = hum.WalkSpeed
+        end
+
+        -- Bebaskan paksa jika item Survivor mencoba membuat Killer terhenti / stun
+        if hum.PlatformStand then
+            hum.PlatformStand = false
+        end
+        if root.Anchored and not hum.SeatPart then
+            root.Anchored = false
+        end
+
+        -- Bersihkan atribut slow/stun/hinder dari item Survivor
+        for _, scope in ipairs({ player, char }) do
+            if scope then
+                for attrName, attrVal in pairs(scope:GetAttributes()) do
+                    if matchesAny(attrName, SLOW_ATTR_KEYWORDS) then
+                        if type(attrVal) == "boolean" and attrVal == true then
+                            scope:SetAttribute(attrName, false)
+                        elseif type(attrVal) == "number" and attrVal > 0 then
+                            scope:SetAttribute(attrName, 0)
+                        end
+                    end
+                end
+            end
+        end
+    end))
+
+    ctx.AddSectionHeader(ctx.PlayerPage, "Killer • Anti-Debuff & Vision")
+    ctx.AddToggle(ctx.PlayerPage, "Anti-Flash (Senter & Flashbang)", "Hilangkan layar putih/buta akibat senter, flashbang & flare Survivor", false, function(state)
+        killerAntiFlashEnabled = state
+        if state then
+            captureLightingBaseline()
+            sweepAntiFlash()
+        else
+            restoreLightingBaseline()
+        end
+    end)
+    ctx.AddToggle(ctx.PlayerPage, "Anti-Slow (Efek Item & Senjata)", "Cegah perlambatan gerak akibat senter, parry, trap & item Survivor", false, function(state)
+        killerAntiSlowEnabled = state
+        if state and player.Character then
+            local hum = player.Character:FindFirstChildOfClass("Humanoid")
+            if hum then
+                if hum.WalkSpeed >= 16 then
+                    killerNormalWalkSpeed = hum.WalkSpeed
+                else
+                    killerNormalWalkSpeed = 16
+                    hum.WalkSpeed = 16
+                end
+            end
+        end
+    end)
+
+    -- ======================================================
+    -- BAGIAN C: MODUL ESP (NAMA BERSIH MERAH/BIRU + ZERO-STUTTER)
     -- ======================================================
     local espMasterEnabled = false
     local espKillerEnabled = true
@@ -949,6 +1219,15 @@ return function(ctx)
     ctx.RegisterCleanup(function()
         espMasterEnabled = false
         autoParryEnabled = false
+        if killerAntiFlashEnabled then
+            killerAntiFlashEnabled = false
+            restoreLightingBaseline()
+        end
+        killerAntiSlowEnabled = false
+        if activeWalkSpeedConn then
+            activeWalkSpeedConn:Disconnect()
+            activeWalkSpeedConn = nil
+        end
         destroyParryRing()
         for charObj, conns in pairs(monitoredCharacters) do
             for _, c in ipairs(conns) do if c.Connected then c:Disconnect() end end
