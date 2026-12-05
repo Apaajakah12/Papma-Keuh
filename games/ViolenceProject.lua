@@ -1,0 +1,1164 @@
+--[[
+    ==========================================================
+    PAPMA KEUH MODULE — VIOLENCE PROJECT (PARRY & ESP)
+    Repository Path : games/ViolenceProject.lua
+    ==========================================================
+]]
+
+return function(ctx)
+    if type(ctx) ~= "table" or type(ctx._AuthToken) ~= "string" or not ctx._AuthToken:match("^PK_AUTH_%d+$") then
+        return
+    end
+
+    local Players = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+    local player = ctx.Player or Players.LocalPlayer
+    local matchesAny = ctx.Utils.MatchesAny
+    local sendUniversalKey = ctx.Utils.SendKey
+    local sendUniversalClick = ctx.Utils.SendClick
+
+    -- ======================================================
+    -- DETEKSI ROLE KILLER INSTAN (ZERO-DELAY UNTUK PARRY & ESP)
+    -- ======================================================
+    local SURVIVOR_KEYWORDS = { "survivor", "victim", "innocent", "hider", "civilian", "citizen", "escape" }
+    local KILLER_KEYWORDS = { "killer", "murder", "slasher", "monster", "hunter", "beast", "infected", "stalker", "fiend", "demon", "psycho", "butcher", "entity" }
+    local ROLE_ATTR_KEYS = { "Role", "TeamRole", "PlayerRole", "GameRole", "Faction", "Class", "CharacterType" }
+    local BOOL_KILLER_KEYS = { "IsKiller", "Killer", "IsMurderer", "IsSlasher", "IsMonster" }
+    local KILLER_WEAPON_KEYWORDS = { "knife", "machete", "chainsaw", "hatchet", "scythe", "cleaver", "bloody", "sword", "axe", "weapon" }
+    local roleCache = {}
+
+    local function computePlayerRoleUncached(targetPlr)
+        if not targetPlr then return false, "None" end
+        if targetPlr.Team then
+            local tName = targetPlr.Team.Name
+            if matchesAny(tName, SURVIVOR_KEYWORDS) then return false, "Team:" .. tName end
+            if matchesAny(tName, KILLER_KEYWORDS) then return true, "Team:" .. tName end
+            local tc = targetPlr.TeamColor.Color
+            if tc.R > 0.75 and tc.G < 0.30 and tc.B < 0.30 then return true, "TeamColor:Red" end
+        end
+
+        for _, obj in ipairs({ targetPlr, targetPlr.Character }) do
+            if obj then
+                for _, key in ipairs(ROLE_ATTR_KEYS) do
+                    local val = obj:GetAttribute(key)
+                    if type(val) == "string" then
+                        if matchesAny(val, SURVIVOR_KEYWORDS) then return false, "Attr:" .. key .. "=" .. val end
+                        if matchesAny(val, KILLER_KEYWORDS) then return true, "Attr:" .. key .. "=" .. val end
+                    end
+                end
+                for _, bKey in ipairs(BOOL_KILLER_KEYS) do
+                    local bVal = obj:GetAttribute(bKey)
+                    if bVal == true then return true, "Attr:" .. bKey .. "=true"
+                    elseif bVal == false then return false, "Attr:" .. bKey .. "=false"
+                    end
+                end
+            end
+        end
+
+        for _, child in ipairs(targetPlr:GetChildren()) do
+            if not child:IsA("PlayerGui") and not child:IsA("PlayerScripts") and not child:IsA("Backpack") and not child:IsA("StarterGear") then
+                for _, sub in ipairs(child:GetDescendants()) do
+                    if sub:IsA("StringValue") and (sub.Name == "Role" or sub.Name == "Team" or sub.Name == "Status") then
+                        if matchesAny(sub.Value, SURVIVOR_KEYWORDS) then return false, "Val:" .. sub.Value end
+                        if matchesAny(sub.Value, KILLER_KEYWORDS) then return true, "Val:" .. sub.Value end
+                    elseif sub:IsA("BoolValue") and matchesAny(sub.Name, BOOL_KILLER_KEYS) then
+                        return sub.Value == true, "Bool:" .. sub.Name
+                    end
+                end
+            end
+        end
+
+        local char = targetPlr.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.MaxHealth > 150 then return true, "MaxHP:" .. tostring(hum.MaxHealth) end
+            for _, desc in ipairs(char:GetDescendants()) do
+                local n = desc.Name:lower()
+                if n == "terrorradius" or n == "redstain" or n == "killerlight" or n == "stain" or n == "hitbox" then
+                    return true, "CharObj:" .. desc.Name
+                end
+            end
+            for _, item in ipairs(char:GetChildren()) do
+                if item:IsA("Tool") and matchesAny(item.Name, KILLER_WEAPON_KEYWORDS) then
+                    return true, "HandTool:" .. item.Name
+                end
+            end
+        end
+
+        local backpack = targetPlr:FindFirstChild("Backpack")
+        if backpack then
+            for _, item in ipairs(backpack:GetChildren()) do
+                if item:IsA("Tool") and matchesAny(item.Name, KILLER_WEAPON_KEYWORDS) then
+                    return true, "BagTool:" .. item.Name
+                end
+            end
+        end
+        return false, "Default:Player"
+    end
+
+    local function getPlayerRoleFast(targetPlr)
+        local now = tick()
+        local cached = roleCache[targetPlr]
+        if cached and (now - cached.ts) < 0.15 then
+            return cached.isKiller, cached.reason
+        end
+        local isK, reason = computePlayerRoleUncached(targetPlr)
+        roleCache[targetPlr] = { isKiller = isK, reason = reason, ts = now }
+        return isK, reason
+    end
+
+    local function bindRoleInvalidators(plr)
+        ctx.TrackConnection(plr:GetPropertyChangedSignal("Team"):Connect(function() roleCache[plr] = nil end))
+        ctx.TrackConnection(plr.CharacterAdded:Connect(function() roleCache[plr] = nil end))
+    end
+
+    for _, plr in ipairs(Players:GetPlayers()) do bindRoleInvalidators(plr) end
+    ctx.TrackConnection(Players.PlayerAdded:Connect(bindRoleInvalidators))
+
+    -- ======================================================
+    -- BAGIAN A: ZERO-DELAY KILLER AUTO PARRY + ANTI-VOID GUARD
+    -- ======================================================
+    local autoParryEnabled = false
+    local parryShowRadiusRing = true
+    local parryRadiusStuds = 15
+    local parryAutoEquipDagger = false
+    local parryProximityTrigger = true
+    local parryAntiVoidGuard = true
+    local parryStatusLbl = nil
+
+    local PARRY_KEY_MODES = {
+        { Label = "AUTO (E/Q/LMB)", KeyCode = nil, Vk = nil },
+        { Label = "KEY [E]", KeyCode = Enum.KeyCode.E, Vk = 0x45 },
+        { Label = "KEY [Q]", KeyCode = Enum.KeyCode.Q, Vk = 0x51 },
+        { Label = "KEY [F]", KeyCode = Enum.KeyCode.F, Vk = 0x46 },
+        { Label = "KEY [R]", KeyCode = Enum.KeyCode.R, Vk = 0x52 },
+        { Label = "KLIK KIRI", KeyCode = "LMB", Vk = nil },
+    }
+    local parryKeyModeIndex = 1
+    local lastParryExecTime = 0
+    local parryFlashUntil = 0
+    local floorGuardUntil = 0
+    local lastSafeGroundPos = nil
+    local monitoredCharacters = {}
+    local parryRingFolder = nil
+    local parryRingSegments = {}
+    local RING_SEGMENT_COUNT = 48
+
+    local floorRayParams = RaycastParams.new()
+    floorRayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+    local DAGGER_KEYWORDS = { "dagger", "parry", "knife", "deflect", "block", "counter", "blade", "shiv", "dirk", "pisau", "belati", "stun", "shank" }
+    local ATTACK_ANIM_KEYWORDS = { "swing", "attack", "slash", "hit", "lunge", "stab", "strike", "punch", "m1", "chop", "cleave", "kill", "execute", "basic" }
+    local NON_ATTACK_ANIM_KEYWORDS = { "idle", "walk", "run", "jump", "fall", "climb", "swim", "sit", "emote", "dance", "crouch", "vault", "gen", "repair", "heal" }
+    local SWING_SOUND_KEYWORDS = { "swing", "slash", "whoosh", "woosh", "stab", "hit", "attack", "knife", "blade", "machete", "chop", "lunge", "strike" }
+
+    local RING_COLOR_IDLE = Color3.fromRGB(0, 210, 255)
+    local RING_COLOR_ALERT = Color3.fromRGB(245, 175, 55)
+    local RING_COLOR_PARRY = Color3.fromRGB(45, 210, 125)
+    local currentRingColor = nil
+
+    local function destroyParryRing()
+        if parryRingFolder and parryRingFolder.Parent then
+            pcall(function() parryRingFolder:Destroy() end)
+        end
+        parryRingFolder = nil
+        table.clear(parryRingSegments)
+        currentRingColor = nil
+    end
+
+    local function ensureParryRing()
+        if parryRingFolder and parryRingFolder.Parent and #parryRingSegments == RING_SEGMENT_COUNT then return end
+        destroyParryRing()
+        local folder = Instance.new("Folder")
+        folder.Name = "PK_ParryRadiusRing"
+        folder.Parent = workspace
+        parryRingFolder = folder
+
+        for i = 1, RING_SEGMENT_COUNT do
+            local seg = Instance.new("Part")
+            seg.Name = "RingSeg_" .. tostring(i)
+            seg.Anchored = true
+            seg.CanCollide = false
+            seg.CanTouch = false
+            seg.CanQuery = false
+            seg.CastShadow = false
+            seg.Material = Enum.Material.Neon
+            seg.Transparency = 0.25
+            seg.Color = RING_COLOR_IDLE
+            seg.Size = Vector3.new(0.18, 0.12, 1.0)
+            seg.Parent = folder
+            parryRingSegments[i] = seg
+        end
+        currentRingColor = RING_COLOR_IDLE
+    end
+
+    local function updateParryRingTransform(centerPos, radius, ringColor)
+        ensureParryRing()
+        if not parryRingFolder then return end
+        local stepAngle = (math.pi * 2) / RING_SEGMENT_COUNT
+        local chordLen = (2 * radius * math.sin(stepAngle * 0.5)) + 0.08
+        local applyColor = (currentRingColor ~= ringColor)
+        if applyColor then currentRingColor = ringColor end
+
+        for i = 1, RING_SEGMENT_COUNT do
+            local seg = parryRingSegments[i]
+            if seg and seg.Parent then
+                local theta = (i - 0.5) * stepAngle
+                local segPos = Vector3.new(centerPos.X + math.cos(theta) * radius, centerPos.Y, centerPos.Z + math.sin(theta) * radius)
+                local tangent = Vector3.new(-math.sin(theta), 0, math.cos(theta))
+                seg.Size = Vector3.new(0.18, 0.10, chordLen)
+                seg.CFrame = CFrame.lookAt(segPos, segPos + tangent)
+                if applyColor then seg.Color = ringColor end
+            end
+        end
+    end
+
+    local function enforceAntiVoidFloor(char, root, hum)
+        if not parryAntiVoidGuard or not char or not root or not hum then return end
+        local filterList = { char }
+        if parryRingFolder then table.insert(filterList, parryRingFolder) end
+        floorRayParams.FilterDescendantsInstances = filterList
+
+        local standHeight = hum.HipHeight + (root.Size.Y * 0.5)
+        local rayDown = workspace:Raycast(root.Position + Vector3.new(0, 1.5, 0), Vector3.new(0, -18, 0), floorRayParams)
+        if rayDown and rayDown.Instance and rayDown.Instance.CanCollide then
+            local minAllowedY = rayDown.Position.Y + standHeight
+            if root.Position.Y < (minAllowedY - 0.15) then
+                local vel = root.AssemblyLinearVelocity
+                root.AssemblyLinearVelocity = Vector3.new(vel.X * 0.35, math.max(0, vel.Y), vel.Z * 0.35)
+                local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+                local dir = (look.Magnitude > 0.001) and look.Unit or Vector3.new(0, 0, -1)
+                local fixedPos = Vector3.new(root.Position.X, minAllowedY + 0.08, root.Position.Z)
+                root.CFrame = CFrame.lookAt(fixedPos, fixedPos + dir)
+            else
+                lastSafeGroundPos = root.Position
+            end
+        elseif lastSafeGroundPos and (lastSafeGroundPos.Y - root.Position.Y) > 6.5 then
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+            local dir = (look.Magnitude > 0.001) and look.Unit or Vector3.new(0, 0, -1)
+            local recoverPos = lastSafeGroundPos + Vector3.new(0, 0.5, 0)
+            root.CFrame = CFrame.lookAt(recoverPos, recoverPos + dir)
+        end
+    end
+
+    local function findPlayerDaggerTool()
+        local char = player.Character
+        if not char then return nil, false end
+        for _, item in ipairs(char:GetChildren()) do
+            if item:IsA("Tool") and matchesAny(item.Name, DAGGER_KEYWORDS) then return item, true end
+        end
+        local backpack = player:FindFirstChild("Backpack")
+        if backpack then
+            for _, item in ipairs(backpack:GetChildren()) do
+                if item:IsA("Tool") and matchesAny(item.Name, DAGGER_KEYWORDS) then return item, false end
+            end
+        end
+        return nil, false
+    end
+
+    local function executeAutoParryDagger(attackerName, triggerSource)
+        local now = tick()
+        if (now - lastParryExecTime) < 0.80 then return false end
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not root or not hum or hum.Health <= 0 then return false end
+
+        lastParryExecTime = now
+        parryFlashUntil = now + 0.55
+        floorGuardUntil = now + 0.75
+        enforceAntiVoidFloor(char, root, hum)
+        if not lastSafeGroundPos then lastSafeGroundPos = root.Position end
+
+        local daggerTool, isEquipped = findPlayerDaggerTool()
+        if daggerTool then
+            if not isEquipped and parryAutoEquipDagger then pcall(function() hum:EquipTool(daggerTool) end) end
+            pcall(function() daggerTool:Activate() end)
+        end
+
+        for _, scope in ipairs({ char, ReplicatedStorage }) do
+            for _, desc in ipairs(scope:GetDescendants()) do
+                if desc:IsA("RemoteEvent") then
+                    local rLower = desc.Name:lower()
+                    if rLower:find("parry", 1, true) or rLower:find("dagger", 1, true) or rLower:find("block", 1, true) or rLower:find("counter", 1, true) or rLower:find("deflect", 1, true) then
+                        pcall(function() desc:FireServer() end)
+                    end
+                end
+            end
+        end
+
+        local modeCfg = PARRY_KEY_MODES[parryKeyModeIndex] or PARRY_KEY_MODES[1]
+        if modeCfg.KeyCode == nil then
+            sendUniversalKey(Enum.KeyCode.E, 0x45)
+            sendUniversalKey(Enum.KeyCode.Q, 0x51)
+            sendUniversalClick()
+        elseif modeCfg.KeyCode == "LMB" then
+            sendUniversalClick()
+        else
+            sendUniversalKey(modeCfg.KeyCode, modeCfg.Vk)
+        end
+
+        if parryStatusLbl then
+            parryStatusLbl.Text = string.format("Status: ✓ PARRY INSTAN! (%s • %s)", attackerName, triggerSource)
+        end
+        return true
+    end
+
+    local function onKillerAttackSignal(targetPlr, srcLabel)
+        if not autoParryEnabled or not targetPlr or targetPlr == player then return end
+        if not getPlayerRoleFast(targetPlr) then return end
+        local myRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        local kRoot = targetPlr.Character and targetPlr.Character:FindFirstChild("HumanoidRootPart")
+        if not myRoot or not kRoot then return end
+        if (kRoot.Position - myRoot.Position).Magnitude <= (parryRadiusStuds + 1.5) then
+            executeAutoParryDagger(targetPlr.DisplayName, srcLabel)
+        end
+    end
+
+    local function bindCharacterSensors(targetPlr, char)
+        if not targetPlr or targetPlr == player or not char or monitoredCharacters[char] then return end
+        local conns = {}
+        monitoredCharacters[char] = conns
+
+        local function attachAnimator(hum)
+            local animator = hum:FindFirstChildOfClass("Animator") or hum
+            table.insert(conns, animator.AnimationPlayed:Connect(function(track)
+                local animName = (track.Name or "")
+                local animId = (track.Animation and track.Animation.Name or "")
+                local combined = (animName .. " " .. animId):lower()
+                if matchesAny(combined, NON_ATTACK_ANIM_KEYWORDS) then return end
+                if matchesAny(combined, ATTACK_ANIM_KEYWORDS)
+                    or track.Priority == Enum.AnimationPriority.Action
+                    or track.Priority == Enum.AnimationPriority.Action2
+                    or track.Priority == Enum.AnimationPriority.Action3
+                    or track.Priority == Enum.AnimationPriority.Action4 then
+                    onKillerAttackSignal(targetPlr, "Anim:" .. (animName ~= "" and animName or "Action"))
+                end
+            end))
+        end
+
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then attachAnimator(hum) end
+
+        local function attachDescendantSensor(desc)
+            if desc:IsA("Humanoid") then
+                attachAnimator(desc)
+            elseif desc:IsA("Tool") then
+                roleCache[targetPlr] = nil
+                table.insert(conns, desc.Activated:Connect(function() onKillerAttackSignal(targetPlr, "Tool:" .. desc.Name) end))
+            elseif desc:IsA("Sound") then
+                table.insert(conns, desc.Played:Connect(function()
+                    if matchesAny(desc.Name, SWING_SOUND_KEYWORDS) then onKillerAttackSignal(targetPlr, "Sound:" .. desc.Name) end
+                end))
+            elseif desc:IsA("Trail") or desc:IsA("Beam") then
+                table.insert(conns, desc:GetPropertyChangedSignal("Enabled"):Connect(function()
+                    if desc.Enabled then onKillerAttackSignal(targetPlr, "SlashVFX:" .. desc.Name) end
+                end))
+            end
+        end
+
+        for _, desc in ipairs(char:GetDescendants()) do attachDescendantSensor(desc) end
+        table.insert(conns, char.DescendantAdded:Connect(attachDescendantSensor))
+        table.insert(conns, char.AncestryChanged:Connect(function(_, newParent)
+            if not newParent and monitoredCharacters[char] then
+                for _, c in ipairs(monitoredCharacters[char]) do if c.Connected then c:Disconnect() end end
+                monitoredCharacters[char] = nil
+            end
+        end))
+    end
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= player then
+            if plr.Character then bindCharacterSensors(plr, plr.Character) end
+            ctx.TrackConnection(plr.CharacterAdded:Connect(function(newChar) bindCharacterSensors(plr, newChar) end))
+        end
+    end
+    ctx.TrackConnection(Players.PlayerAdded:Connect(function(newPlr)
+        if newPlr ~= player then
+            ctx.TrackConnection(newPlr.CharacterAdded:Connect(function(newChar) bindCharacterSensors(newPlr, newChar) end))
+        end
+    end))
+
+    ctx.TrackConnection(RunService.Heartbeat:Connect(function()
+        if not autoParryEnabled or not parryAntiVoidGuard then return end
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if char and root and hum and hum.Health > 0 and tick() <= floorGuardUntil then
+            enforceAntiVoidFloor(char, root, hum)
+        end
+    end))
+
+    ctx.TrackConnection(RunService.RenderStepped:Connect(function()
+        if not autoParryEnabled then destroyParryRing(); return end
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not root or not hum or hum.Health <= 0 then destroyParryRing(); return end
+
+        local now = tick()
+        if parryAntiVoidGuard and now <= floorGuardUntil then enforceAntiVoidFloor(char, root, hum) end
+
+        local myPos = root.Position
+        local killerInsideRadius = false
+        for _, targetPlr in ipairs(Players:GetPlayers()) do
+            if targetPlr ~= player and getPlayerRoleFast(targetPlr) then
+                local kChar = targetPlr.Character
+                local kRoot = kChar and kChar:FindFirstChild("HumanoidRootPart")
+                local kHum = kChar and kChar:FindFirstChildOfClass("Humanoid")
+                if kChar and kRoot and kHum and kHum.Health > 0 then
+                    local dist = (kRoot.Position - myPos).Magnitude
+                    if dist <= parryRadiusStuds then
+                        killerInsideRadius = true
+                        if kChar:GetAttribute("Attacking") == true or kChar:GetAttribute("IsAttacking") == true or kChar:GetAttribute("Swinging") == true or kChar:GetAttribute("IsSwinging") == true or kChar:GetAttribute("M1") == true then
+                            executeAutoParryDagger(targetPlr.DisplayName, "Attr:Attack")
+                            break
+                        end
+                        local toMe = myPos - kRoot.Position
+                        if toMe.Magnitude > 0.01 then
+                            local toMeDir = toMe.Unit
+                            local facingDot = kRoot.CFrame.LookVector:Dot(toMeDir)
+                            local approachSpeed = kRoot.AssemblyLinearVelocity:Dot(toMeDir)
+                            if approachSpeed >= 15.5 and facingDot >= 0.45 then
+                                executeAutoParryDagger(targetPlr.DisplayName, "Lunge")
+                                break
+                            elseif parryProximityTrigger and dist <= math.min(parryRadiusStuds, 8.5) and facingDot >= 0.62 then
+                                executeAutoParryDagger(targetPlr.DisplayName, "CloseStrike")
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if parryShowRadiusRing then
+            local footY = myPos.Y - (hum.HipHeight + (root.Size.Y * 0.5)) + 0.12
+            local ringColor = (now < parryFlashUntil) and RING_COLOR_PARRY or (killerInsideRadius and RING_COLOR_ALERT or RING_COLOR_IDLE)
+            updateParryRingTransform(Vector3.new(myPos.X, footY, myPos.Z), parryRadiusStuds, ringColor)
+        else
+            destroyParryRing()
+        end
+    end))
+
+    ctx.AddSectionHeader(ctx.PlayerPage, "Auto Parry Dagger • Zero-Delay Lock")
+    ctx.AddToggle(ctx.PlayerPage, "Aktifkan Auto Parry Dagger", "Deteksi Killer instan 0ms (mengabaikan rekan Survivor)", false, function(state)
+        autoParryEnabled = state
+        table.clear(roleCache)
+        lastSafeGroundPos = nil
+        if not state then destroyParryRing() end
+        if parryStatusLbl then
+            parryStatusLbl.Text = state and string.format("Status: Siaga (Radius %d studs) • Target: Killer Only", parryRadiusStuds) or "Status: Non-aktif"
+        end
+    end)
+    ctx.AddToggle(ctx.PlayerPage, "Anti-Void Floor Guard", "Cegah karakter jatuh/tembus ke bawah tanah saat dash parry", true, function(s) parryAntiVoidGuard = s end)
+    ctx.AddToggle(ctx.PlayerPage, "Tampilkan Radius Lingkaran", "Cincin indikator jarak parry di sekitar kaki karakter", true, function(s)
+        parryShowRadiusRing = s
+        if not s then destroyParryRing() end
+    end)
+    ctx.AddToggle(ctx.PlayerPage, "Trigger Jarak Dekat Killer (≤8.5s)", "Parry otomatis saat Killer menghadap & menempel dekat", true, function(s) parryProximityTrigger = s end)
+    ctx.AddSlider(ctx.PlayerPage, "Jangkauan Radius Parry", 6, 30, 15, "STUDS", function(val)
+        parryRadiusStuds = val
+        if autoParryEnabled and parryStatusLbl and tick() > parryFlashUntil then
+            parryStatusLbl.Text = string.format("Status: Siaga (Radius %d studs) • Target: Killer Only", parryRadiusStuds)
+        end
+    end)
+
+    local _, modeSub = ctx.AddActionButton(ctx.PlayerPage, "Tombol Input Parry", "Mode saat ini: AUTO (E/Q/LMB)", "GANTI", ctx.Theme.AccentDark, function()
+        parryKeyModeIndex = (parryKeyModeIndex % #PARRY_KEY_MODES) + 1
+        local cfg = PARRY_KEY_MODES[parryKeyModeIndex]
+        if modeSub then modeSub.Text = "Mode saat ini: " .. cfg.Label end
+    end)
+    ctx.AddActionButton(ctx.PlayerPage, "Uji Eksekusi Parry Sekarang", "Tes langsung aktivasi Dagger & Anti-Void Guard", "TEST PARRY", ctx.Theme.Success, function()
+        executeAutoParryDagger("ManualTest", "TestBtn")
+    end)
+    local _, pSub = ctx.AddInfoBanner(ctx.PlayerPage, "Status: Non-aktif • Hanya merespons Killer di dalam lingkaran.", ctx.Theme.AccentDark, ctx.Theme.TextMuted)
+    parryStatusLbl = pSub
+
+    -- ======================================================
+    -- BAGIAN B: MODUL ESP (NAMA BERSIH MERAH/BIRU + ZERO-STUTTER)
+    -- ======================================================
+    local espMasterEnabled = false
+    local espKillerEnabled = true
+    local espPlayerEnabled = true
+    local espGeneratorEnabled = true
+    local espGateEnabled = true
+    local espShowTag = true
+    local espDistanceLimitEnabled = true
+    local espMaxDistance = 1000
+
+    local COLOR_KILLER_FILL = Color3.fromRGB(235, 35, 45)
+    local COLOR_KILLER_OUTLINE = Color3.fromRGB(255, 85, 95)
+    local COLOR_PLAYER_FILL = Color3.fromRGB(25, 135, 255)
+    local COLOR_PLAYER_OUTLINE = Color3.fromRGB(85, 185, 255)
+    local COLOR_GEN_WORK_FILL = Color3.fromRGB(255, 200, 20)
+    local COLOR_GEN_WORK_OUTLINE = Color3.fromRGB(255, 238, 95)
+    local COLOR_GEN_DONE_FILL = Color3.fromRGB(30, 225, 110)
+    local COLOR_GEN_DONE_OUTLINE = Color3.fromRGB(115, 255, 165)
+    local COLOR_GATE_LOCKED_FILL = Color3.fromRGB(185, 65, 255)
+    local COLOR_GATE_LOCKED_OUTLINE = Color3.fromRGB(215, 130, 255)
+    local COLOR_GATE_OPEN_FILL = Color3.fromRGB(35, 225, 145)
+    local COLOR_GATE_OPEN_OUTLINE = Color3.fromRGB(115, 255, 195)
+
+    local LOBBY_BLOCK_KEYWORDS = { "lobby", "waiting", "intermission", "spawnbox", "pregame", "menu", "shop", "store" }
+    local LEVER_KEYWORDS = { "lever", "switch", "handle", "keypad", "panel", "console", "button", "tuas" }
+
+    local espEntries = {}
+    local genEspEntries = {}
+    local gateEspEntries = {}
+    local cachedGenerators = {}
+    local cachedGateLevers = {}
+    local isScanningWorld = false
+    local hasCompletedInitialScan = false
+    local pendingRescan = false
+
+    local function isInLobbyHierarchy(inst)
+        local cur = inst
+        while cur and cur ~= workspace do
+            if matchesAny(cur.Name, LOBBY_BLOCK_KEYWORDS) then return true end
+            cur = cur.Parent
+        end
+        return false
+    end
+
+    local function hasGateContextInAncestors(inst)
+        local cur = inst
+        while cur and cur ~= workspace do
+            local lower = cur.Name:lower()
+            if lower:find("gate", 1, true) or lower:find("exit", 1, true) or lower:find("escape", 1, true) then
+                return true, cur
+            end
+            cur = cur.Parent
+        end
+        return false, nil
+    end
+
+    local function resolveObserverPosition()
+        local cam = workspace.CurrentCamera
+        local localChar = player.Character
+        local localRoot = localChar and localChar:FindFirstChild("HumanoidRootPart")
+        if cam then
+            local camPos = cam.CFrame.Position
+            local subj = cam.CameraSubject
+            if subj and localChar and not subj:IsDescendantOf(localChar) then
+                return camPos, true
+            end
+            if not localRoot or (camPos - localRoot.Position).Magnitude > 35 then
+                return camPos, true
+            end
+        end
+        if localRoot then return localRoot.Position, false end
+        return cam and cam.CFrame.Position or nil, true
+    end
+
+    local function isGeneratorName(name)
+        if type(name) ~= "string" then return false end
+        local lower = name:lower()
+        if lower:find("generator", 1, true) then return true end
+        return lower == "gen" or lower:match("^gen[%d_%-%s]") ~= nil or lower:match("[%d_%-%s]gen$") ~= nil or lower:match("[%d_%-%s]gen[%d_%-%s]") ~= nil
+    end
+
+    local function getModelAnchorPart(obj)
+        if obj:IsA("BasePart") then return obj end
+        if obj:IsA("Model") then
+            if obj.PrimaryPart and obj.PrimaryPart:IsA("BasePart") then return obj.PrimaryPart end
+            local bestPart, maxVol = nil, 0
+            for _, d in ipairs(obj:GetDescendants()) do
+                if d:IsA("BasePart") then
+                    local vol = d.Size.X * d.Size.Y * d.Size.Z
+                    if vol > maxVol then maxVol = vol; bestPart = d end
+                end
+            end
+            return bestPart
+        end
+        return nil
+    end
+
+    local function isPropLeverSized(targetObj)
+        if targetObj:IsA("BasePart") then
+            local maxDim = math.max(targetObj.Size.X, targetObj.Size.Y, targetObj.Size.Z)
+            local vol = targetObj.Size.X * targetObj.Size.Y * targetObj.Size.Z
+            return maxDim >= 0.25 and maxDim <= 7.5 and vol <= 150
+        elseif targetObj:IsA("Model") then
+            local ok, _, size = pcall(function() return targetObj:GetBoundingBox() end)
+            if ok and size then
+                local maxDim = math.max(size.X, size.Y, size.Z)
+                local vol = size.X * size.Y * size.Z
+                return maxDim >= 0.25 and maxDim <= 8.5 and vol <= 220
+            end
+        end
+        return false
+    end
+
+    local function resolveSingleLeverTarget(promptOrPart)
+        local basePart = nil
+        if promptOrPart:IsA("ProximityPrompt") or promptOrPart:IsA("ClickDetector") then
+            local p = promptOrPart.Parent
+            if p and p:IsA("BasePart") then basePart = p
+            elseif p and p:IsA("Attachment") and p.Parent and p.Parent:IsA("BasePart") then basePart = p.Parent end
+        elseif promptOrPart:IsA("BasePart") then
+            basePart = promptOrPart
+        end
+        if not basePart or not isPropLeverSized(basePart) then return nil, nil end
+        local parentModel = basePart:FindFirstAncestorOfClass("Model")
+        if parentModel and parentModel ~= workspace then
+            local mLower = parentModel.Name:lower()
+            local isLargeContainer = mLower:find("gate", 1, true) or mLower:find("door", 1, true) or mLower:find("exit", 1, true) or mLower:find("escape", 1, true) or mLower:find("map", 1, true) or mLower:find("lobby", 1, true)
+            if not isLargeContainer and matchesAny(parentModel.Name, LEVER_KEYWORDS) and isPropLeverSized(parentModel) then
+                return parentModel, basePart
+            end
+        end
+        return basePart, basePart
+    end
+
+    local function isInsideAnyCharacter(inst)
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr.Character and (inst == plr.Character or inst:IsDescendantOf(plr.Character)) then return true end
+        end
+        return false
+    end
+
+    local function buildGeneratorCacheItem(genObj, anchorPart)
+        local doneBoolVals, numProgVals, prompts, maxProgVal = {}, {}, {}, nil
+        for _, desc in ipairs(genObj:GetDescendants()) do
+            if desc:IsA("BoolValue") and matchesAny(desc.Name, { "repaired", "completed", "fixed", "done", "powered", "finished" }) then
+                table.insert(doneBoolVals, desc)
+            elseif desc:IsA("NumberValue") or desc:IsA("IntValue") then
+                if matchesAny(desc.Name, { "maxprogress", "maxcharge", "maxrepair", "goal" }) then maxProgVal = desc
+                elseif matchesAny(desc.Name, { "progress", "repair", "percent", "charge" }) then table.insert(numProgVals, desc) end
+            elseif desc:IsA("ProximityPrompt") then
+                table.insert(prompts, desc)
+            end
+        end
+        return { obj = genObj, anchor = anchorPart, doneBools = doneBoolVals, numVals = numProgVals, maxValObj = maxProgVal, prompts = prompts }
+    end
+
+    local DONE_ATTRS = { "Repaired", "IsRepaired", "Completed", "IsCompleted", "Fixed", "Done", "Powered", "Finished" }
+    local NUM_ATTRS = { "Progress", "RepairProgress", "Percent", "Percentage", "Charge", "Value" }
+
+    local function readGeneratorStateFast(genItem)
+        local genObj = genItem.obj
+        if not genObj or not genObj.Parent then return false, nil end
+        for _, attr in ipairs(DONE_ATTRS) do
+            if genObj:GetAttribute(attr) == true then return true, 100 end
+        end
+        local attrMax = genObj:GetAttribute("MaxProgress") or genObj:GetAttribute("MaxCharge") or genObj:GetAttribute("Goal")
+        for _, attr in ipairs(NUM_ATTRS) do
+            local v = genObj:GetAttribute(attr)
+            if type(v) == "number" then
+                local maxV = attrMax or (v <= 1 and 1 or 100)
+                local pct = math.clamp(math.floor((v / math.max(0.001, maxV)) * 100 + 0.5), 0, 100)
+                return pct >= 100, pct
+            end
+        end
+        for _, bObj in ipairs(genItem.doneBools) do
+            if bObj and bObj.Parent and bObj.Value == true then return true, 100 end
+        end
+        local maxFromObj = (genItem.maxValObj and genItem.maxValObj.Parent and genItem.maxValObj.Value > 0) and genItem.maxValObj.Value or nil
+        for _, nObj in ipairs(genItem.numVals) do
+            if nObj and nObj.Parent then
+                local v = nObj.Value
+                local maxV = maxFromObj or ((v <= 1 and v > 0) and 1 or 100)
+                local pct = math.clamp(math.floor((v / math.max(0.001, maxV)) * 100 + 0.5), 0, 100)
+                return pct >= 100, pct
+            end
+        end
+        return false, nil
+    end
+
+    local function buildGateLeverCacheItem(leverTarget, anchorPart, stateSource)
+        local openBools, numVals, prompts = {}, {}, {}
+        local sources = { leverTarget }
+        if stateSource and stateSource ~= leverTarget then table.insert(sources, stateSource) end
+        for _, src in ipairs(sources) do
+            for _, desc in ipairs(src:GetDescendants()) do
+                if desc:IsA("BoolValue") and matchesAny(desc.Name, { "open", "opened", "unlocked", "powered", "active" }) then
+                    table.insert(openBools, desc)
+                elseif (desc:IsA("NumberValue") or desc:IsA("IntValue")) and matchesAny(desc.Name, { "progress", "open", "percent" }) then
+                    table.insert(numVals, desc)
+                elseif desc:IsA("ProximityPrompt") then
+                    table.insert(prompts, desc)
+                end
+            end
+        end
+        return { target = leverTarget, anchor = anchorPart, source = stateSource or leverTarget, openBools = openBools, numVals = numVals, prompts = prompts }
+    end
+
+    local GATE_OPEN_ATTRS = { "Open", "IsOpen", "Opened", "IsOpened", "Unlocked", "IsUnlocked", "Powered", "Active", "CanOpen" }
+    local GATE_NUM_ATTRS = { "Progress", "OpenProgress", "Percent", "Percentage", "Charge" }
+
+    local function readGateLeverStateFast(leverItem)
+        local sources = { leverItem.target }
+        if leverItem.source and leverItem.source ~= leverItem.target then table.insert(sources, leverItem.source) end
+        for _, obj in ipairs(sources) do
+            if obj and obj.Parent then
+                for _, attr in ipairs(GATE_OPEN_ATTRS) do
+                    if obj:GetAttribute(attr) == true then return true, nil end
+                end
+                for _, attr in ipairs(GATE_NUM_ATTRS) do
+                    local v = obj:GetAttribute(attr)
+                    if type(v) == "number" and v > 0 then
+                        local maxV = obj:GetAttribute("MaxProgress") or (v <= 1 and 1 or 100)
+                        local pct = math.clamp(math.floor((v / math.max(0.001, maxV)) * 100 + 0.5), 0, 100)
+                        return pct >= 100, pct
+                    end
+                end
+            end
+        end
+        for _, bObj in ipairs(leverItem.openBools) do
+            if bObj and bObj.Parent and bObj.Value == true then return true, nil end
+        end
+        for _, nObj in ipairs(leverItem.numVals) do
+            if nObj and nObj.Parent and nObj.Value > 0 then
+                local v = nObj.Value
+                local pct = (v <= 1) and math.floor(v * 100 + 0.5) or math.clamp(math.floor(v + 0.5), 0, 100)
+                return pct >= 100, pct
+            end
+        end
+        for _, pr in ipairs(leverItem.prompts) do
+            if pr and pr.Parent and pr.Enabled then
+                local actionLower = (pr.ActionText .. " " .. pr.ObjectText):lower()
+                if actionLower:find("open", 1, true) or actionLower:find("gate", 1, true) or actionLower:find("escape", 1, true) or actionLower:find("pull", 1, true) then
+                    return true, nil
+                end
+            end
+        end
+        return false, nil
+    end
+
+    local function scanWorkspaceObjectivesAsync(forceRescan)
+        if isScanningWorld then
+            if forceRescan then pendingRescan = true end
+            return
+        end
+        isScanningWorld = true
+
+        task.spawn(function()
+            repeat
+                pendingRescan = false
+                local foundGens, foundLevers, visitedGens, visitedLeverParts, registeredLeverPositions = {}, {}, {}, {}, {}
+
+                local function registerGateLever(leverTarget, anchorPart, stateSource)
+                    if not leverTarget or not anchorPart or visitedLeverParts[leverTarget] or visitedLeverParts[anchorPart] or isInLobbyHierarchy(anchorPart) then return end
+                    local pos = anchorPart.Position
+                    for _, existingPos in ipairs(registeredLeverPositions) do
+                        if (existingPos - pos).Magnitude < 8.0 then
+                            visitedLeverParts[leverTarget] = true
+                            visitedLeverParts[anchorPart] = true
+                            return
+                        end
+                    end
+                    visitedLeverParts[leverTarget] = true
+                    visitedLeverParts[anchorPart] = true
+                    table.insert(registeredLeverPositions, pos)
+                    table.insert(foundLevers, buildGateLeverCacheItem(leverTarget, anchorPart, stateSource))
+                end
+
+                local batchCounter = 0
+                for _, desc in ipairs(workspace:GetDescendants()) do
+                    batchCounter += 1
+                    if batchCounter >= 750 then
+                        batchCounter = 0
+                        task.wait()
+                        if not espMasterEnabled then break end
+                    end
+
+                    if desc and desc.Parent and not isInsideAnyCharacter(desc) and not isInLobbyHierarchy(desc) then
+                        if desc:IsA("Model") and not visitedGens[desc] and isGeneratorName(desc.Name) then
+                            local hasGenAncestor = false
+                            local p = desc.Parent
+                            while p and p ~= workspace do
+                                if p:IsA("Model") and isGeneratorName(p.Name) then hasGenAncestor = true; break end
+                                p = p.Parent
+                            end
+                            if not hasGenAncestor then
+                                local anchor = getModelAnchorPart(desc)
+                                if anchor then
+                                    visitedGens[desc] = true
+                                    table.insert(foundGens, buildGeneratorCacheItem(desc, anchor))
+                                end
+                            end
+                        end
+
+                        if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
+                            local promptText = desc:IsA("ProximityPrompt") and (desc.ActionText .. " " .. desc.ObjectText .. " " .. desc.Name):lower() or desc.Name:lower()
+                            local inGateCtx, gateAncestor = hasGateContextInAncestors(desc)
+                            local isGatePromptText = promptText:find("gate", 1, true) or promptText:find("exit", 1, true) or promptText:find("escape", 1, true) or promptText:find("lever", 1, true)
+                            if (inGateCtx or isGatePromptText) and not isGeneratorName(promptText) then
+                                local leverTarget, anchorPart = resolveSingleLeverTarget(desc)
+                                if leverTarget and anchorPart then registerGateLever(leverTarget, anchorPart, gateAncestor or leverTarget) end
+                            end
+                        end
+
+                        if desc:IsA("BasePart") and matchesAny(desc.Name, LEVER_KEYWORDS) then
+                            local inGateCtx, gateAncestor = hasGateContextInAncestors(desc)
+                            if inGateCtx then
+                                local leverTarget, anchorPart = resolveSingleLeverTarget(desc)
+                                if leverTarget and anchorPart then registerGateLever(leverTarget, anchorPart, gateAncestor or leverTarget) end
+                            end
+                        end
+                    end
+                end
+
+                cachedGenerators = foundGens
+                cachedGateLevers = foundLevers
+                hasCompletedInitialScan = true
+            until not pendingRescan
+            isScanningWorld = false
+        end)
+    end
+
+    local function destroyEspEntry(tbl, key)
+        local entry = tbl[key]
+        if entry then
+            if entry.Highlight and entry.Highlight.Parent then entry.Highlight:Destroy() end
+            if entry.Billboard and entry.Billboard.Parent then entry.Billboard:Destroy() end
+            tbl[key] = nil
+        end
+    end
+
+    local function clearAllGeneratorEsp()
+        for k in pairs(genEspEntries) do destroyEspEntry(genEspEntries, k) end
+    end
+
+    local function clearAllGateEsp()
+        for k in pairs(gateEspEntries) do destroyEspEntry(gateEspEntries, k) end
+    end
+
+    local function clearAllEsp()
+        for k in pairs(espEntries) do destroyEspEntry(espEntries, k) end
+        clearAllGeneratorEsp()
+        clearAllGateEsp()
+        hasCompletedInitialScan = false
+    end
+
+    local function getOrCreateEspEntry(targetPlr, char, headOrRoot)
+        local entry = espEntries[targetPlr] or {}
+        espEntries[targetPlr] = entry
+        if not entry.Highlight or not entry.Highlight.Parent or entry.Highlight.Adornee ~= char then
+            if entry.Highlight then entry.Highlight:Destroy() end
+            local hl = Instance.new("Highlight")
+            hl.Name = "PK_BodyESP"
+            hl.Adornee = char
+            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            hl.FillTransparency = 0.52
+            hl.OutlineTransparency = 0.0
+            hl.Enabled = false
+            hl.Parent = char
+            entry.Highlight = hl
+            entry.lastFill = nil
+            entry.lastOutline = nil
+        end
+        if not entry.Billboard or not entry.Billboard.Parent or entry.Billboard.Adornee ~= headOrRoot then
+            if entry.Billboard then entry.Billboard:Destroy() end
+            local bb = Instance.new("BillboardGui")
+            bb.Name = "PK_TagESP"
+            bb.Adornee = headOrRoot
+            bb.Size = UDim2.new(0, 150, 0, 32)
+            bb.StudsOffset = Vector3.new(0, 2.6, 0)
+            bb.AlwaysOnTop = true
+            bb.Enabled = false
+            bb.Parent = headOrRoot
+
+            local roleLbl = Instance.new("TextLabel", bb)
+            roleLbl.Size = UDim2.new(1, 0, 0, 15)
+            roleLbl.BackgroundTransparency = 1
+            roleLbl.Font = Enum.Font.GothamBlack
+            roleLbl.TextSize = 11
+            roleLbl.TextStrokeTransparency = 0.35
+            roleLbl.Text = targetPlr.DisplayName
+
+            local distLbl = Instance.new("TextLabel", bb)
+            distLbl.Position = UDim2.new(0, 0, 0, 15)
+            distLbl.Size = UDim2.new(1, 0, 0, 14)
+            distLbl.BackgroundTransparency = 1
+            distLbl.Font = Enum.Font.GothamBold
+            distLbl.TextSize = 9.5
+            distLbl.TextColor3 = Color3.fromRGB(235, 240, 248)
+            distLbl.TextStrokeTransparency = 0.4
+            distLbl.Text = "0 studs"
+
+            entry.Billboard = bb
+            entry.RoleLabel = roleLbl
+            entry.DistLabel = distLbl
+            entry.lastRoleText = nil
+            entry.lastDistText = nil
+        end
+        return entry
+    end
+
+    local function getOrCreateObjEspEntry(tbl, obj, anchorPart, hlName, bbName, offsetY, defaultText, fillTrans)
+        local entry = tbl[obj] or {}
+        tbl[obj] = entry
+        if not entry.Highlight or not entry.Highlight.Parent or entry.Highlight.Adornee ~= obj then
+            if entry.Highlight then entry.Highlight:Destroy() end
+            local hl = Instance.new("Highlight")
+            hl.Name = hlName
+            hl.Adornee = obj
+            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            hl.FillTransparency = fillTrans
+            hl.OutlineTransparency = 0.0
+            hl.Enabled = false
+            hl.Parent = obj
+            entry.Highlight = hl
+            entry.lastFill = nil
+            entry.lastOutline = nil
+        end
+        if not entry.Billboard or not entry.Billboard.Parent or entry.Billboard.Adornee ~= anchorPart then
+            if entry.Billboard then entry.Billboard:Destroy() end
+            local bb = Instance.new("BillboardGui")
+            bb.Name = bbName
+            bb.Adornee = anchorPart
+            bb.Size = UDim2.new(0, 150, 0, 30)
+            bb.StudsOffset = Vector3.new(0, offsetY, 0)
+            bb.AlwaysOnTop = true
+            bb.Enabled = false
+            bb.Parent = anchorPart
+
+            local titleLbl = Instance.new("TextLabel", bb)
+            titleLbl.Size = UDim2.new(1, 0, 0, 14)
+            titleLbl.BackgroundTransparency = 1
+            titleLbl.Font = Enum.Font.GothamBlack
+            titleLbl.TextSize = 10.5
+            titleLbl.TextStrokeTransparency = 0.35
+            titleLbl.Text = defaultText
+
+            local distLbl = Instance.new("TextLabel", bb)
+            distLbl.Position = UDim2.new(0, 0, 0, 14)
+            distLbl.Size = UDim2.new(1, 0, 0, 13)
+            distLbl.BackgroundTransparency = 1
+            distLbl.Font = Enum.Font.GothamBold
+            distLbl.TextSize = 9
+            distLbl.TextColor3 = Color3.fromRGB(235, 240, 248)
+            distLbl.TextStrokeTransparency = 0.4
+            distLbl.Text = "0 studs"
+
+            entry.Billboard = bb
+            entry.TitleLabel = titleLbl
+            entry.DistLabel = distLbl
+            entry.lastTitleText = nil
+            entry.lastDistText = nil
+        end
+        return entry
+    end
+
+    ctx.TrackConnection(Players.PlayerRemoving:Connect(function(leavingPlr)
+        destroyEspEntry(espEntries, leavingPlr)
+        roleCache[leavingPlr] = nil
+    end))
+
+    local rescanDebounce = false
+    ctx.TrackConnection(workspace.DescendantAdded:Connect(function(desc)
+        if not espMasterEnabled or (not espGeneratorEnabled and not espGateEnabled) then return end
+        if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") or (desc:IsA("Model") and isGeneratorName(desc.Name)) then
+            if not rescanDebounce then
+                rescanDebounce = true
+                task.delay(1.2, function()
+                    rescanDebounce = false
+                    if espMasterEnabled then scanWorkspaceObjectivesAsync(false) end
+                end)
+            end
+        end
+    end))
+
+    ctx.TrackConnection(workspace.DescendantRemoving:Connect(function(desc)
+        if genEspEntries[desc] then destroyEspEntry(genEspEntries, desc) end
+        if gateEspEntries[desc] then destroyEspEntry(gateEspEntries, desc) end
+    end))
+
+    ctx.RegisterCleanup(function()
+        espMasterEnabled = false
+        autoParryEnabled = false
+        destroyParryRing()
+        for charObj, conns in pairs(monitoredCharacters) do
+            for _, c in ipairs(conns) do if c.Connected then c:Disconnect() end end
+            monitoredCharacters[charObj] = nil
+        end
+        clearAllEsp()
+        table.clear(roleCache)
+    end)
+
+    local espAcc = 0
+    ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
+        espAcc += dt
+        if espAcc < 0.12 then return end
+        espAcc = 0
+
+        if not espMasterEnabled then clearAllEsp(); return end
+        local originPos = resolveObserverPosition()
+        if not originPos then clearAllEsp(); return end
+
+        local usedSlots = 0
+        local MAX_SLOTS = 28
+        local maxDist = espDistanceLimitEnabled and espMaxDistance or math.huge
+
+        for _, targetPlr in ipairs(Players:GetPlayers()) do
+            if targetPlr ~= player then
+                local char = targetPlr.Character
+                local hum = char and char:FindFirstChildOfClass("Humanoid")
+                local root = char and char:FindFirstChild("HumanoidRootPart")
+                if not char or not hum or hum.Health <= 0 or not root then
+                    destroyEspEntry(espEntries, targetPlr)
+                else
+                    local distance = (root.Position - originPos).Magnitude
+                    local killerRole = getPlayerRoleFast(targetPlr)
+                    local roleAllowed = (killerRole and espKillerEnabled) or ((not killerRole) and espPlayerEnabled)
+                    if roleAllowed and distance <= maxDist and usedSlots < MAX_SLOTS then
+                        local entry = getOrCreateEspEntry(targetPlr, char, char:FindFirstChild("Head") or root)
+                        local fillCol = killerRole and COLOR_KILLER_FILL or COLOR_PLAYER_FILL
+                        local outCol = killerRole and COLOR_KILLER_OUTLINE or COLOR_PLAYER_OUTLINE
+                        if entry.lastFill ~= fillCol then entry.Highlight.FillColor = fillCol; entry.lastFill = fillCol end
+                        if entry.lastOutline ~= outCol then entry.Highlight.OutlineColor = outCol; entry.lastOutline = outCol end
+                        if not entry.Highlight.Enabled then entry.Highlight.Enabled = true end
+                        usedSlots += 1
+
+                        if espShowTag then
+                            local newDist = string.format("%.0f studs", distance)
+                            if entry.lastRoleText ~= targetPlr.DisplayName or entry.lastRoleColor ~= outCol then
+                                entry.RoleLabel.TextColor3 = outCol
+                                entry.RoleLabel.Text = targetPlr.DisplayName
+                                entry.lastRoleText = targetPlr.DisplayName
+                                entry.lastRoleColor = outCol
+                            end
+                            if entry.lastDistText ~= newDist then entry.DistLabel.Text = newDist; entry.lastDistText = newDist end
+                            if not entry.Billboard.Enabled then entry.Billboard.Enabled = true end
+                        elseif entry.Billboard.Enabled then
+                            entry.Billboard.Enabled = false
+                        end
+                    else
+                        destroyEspEntry(espEntries, targetPlr)
+                    end
+                end
+            end
+        end
+
+        if (espGeneratorEnabled or espGateEnabled) and not hasCompletedInitialScan and not isScanningWorld then
+            scanWorkspaceObjectivesAsync(false)
+        end
+
+        if not espGateEnabled then
+            clearAllGateEsp()
+        else
+            local cands = {}
+            for i = #cachedGateLevers, 1, -1 do
+                local item = cachedGateLevers[i]
+                if not item.target or not item.target.Parent or not item.anchor or not item.anchor.Parent then
+                    if item.target then destroyEspEntry(gateEspEntries, item.target) end
+                    table.remove(cachedGateLevers, i)
+                else
+                    local d = (item.anchor.Position - originPos).Magnitude
+                    if d <= maxDist then table.insert(cands, { item = item, dist = d }) else destroyEspEntry(gateEspEntries, item.target) end
+                end
+            end
+            if #cands > 1 then table.sort(cands, function(a, b) return a.dist < b.dist end) end
+            local activeSet = {}
+            for _, cand in ipairs(cands) do
+                if usedSlots >= MAX_SLOTS then break end
+                local item = cand.item
+                activeSet[item.target] = true
+                local entry = getOrCreateObjEspEntry(gateEspEntries, item.target, item.anchor, "PK_GateLeverESP", "PK_GateLeverTagESP", 2.2, "[TUAS GATE]", 0.35)
+                local isOpen, openPct = readGateLeverStateFast(item)
+                local fillCol = isOpen and COLOR_GATE_OPEN_FILL or COLOR_GATE_LOCKED_FILL
+                local outCol = isOpen and COLOR_GATE_OPEN_OUTLINE or COLOR_GATE_LOCKED_OUTLINE
+                if entry.lastFill ~= fillCol then entry.Highlight.FillColor = fillCol; entry.lastFill = fillCol end
+                if entry.lastOutline ~= outCol then entry.Highlight.OutlineColor = outCol; entry.lastOutline = outCol end
+                if not entry.Highlight.Enabled then entry.Highlight.Enabled = true end
+                usedSlots += 1
+
+                if espShowTag then
+                    local newTitle = isOpen and "[TUAS GATE • OPEN]" or (openPct and string.format("[TUAS GATE • %d%%]", openPct) or "[TUAS GATE]")
+                    local newDist = string.format("%.0f studs", cand.dist)
+                    if entry.lastTitleText ~= newTitle then entry.TitleLabel.TextColor3 = outCol; entry.TitleLabel.Text = newTitle; entry.lastTitleText = newTitle end
+                    if entry.lastDistText ~= newDist then entry.DistLabel.Text = newDist; entry.lastDistText = newDist end
+                    if not entry.Billboard.Enabled then entry.Billboard.Enabled = true end
+                elseif entry.Billboard.Enabled then
+                    entry.Billboard.Enabled = false
+                end
+            end
+            for k in pairs(gateEspEntries) do if not activeSet[k] then destroyEspEntry(gateEspEntries, k) end end
+        end
+
+        if not espGeneratorEnabled then
+            clearAllGeneratorEsp()
+        else
+            local cands = {}
+            for i = #cachedGenerators, 1, -1 do
+                local item = cachedGenerators[i]
+                if not item.obj or not item.obj.Parent or not item.anchor or not item.anchor.Parent then
+                    if item.obj then destroyEspEntry(genEspEntries, item.obj) end
+                    table.remove(cachedGenerators, i)
+                else
+                    local d = (item.anchor.Position - originPos).Magnitude
+                    if d <= maxDist then table.insert(cands, { item = item, dist = d }) else destroyEspEntry(genEspEntries, item.obj) end
+                end
+            end
+            if #cands > 1 then table.sort(cands, function(a, b) return a.dist < b.dist end) end
+            local activeSet = {}
+            for _, cand in ipairs(cands) do
+                if usedSlots >= MAX_SLOTS then break end
+                local item = cand.item
+                activeSet[item.obj] = true
+                local entry = getOrCreateObjEspEntry(genEspEntries, item.obj, item.anchor, "PK_GenESP", "PK_GenTagESP", 3.0, "[GENERATOR]", 0.48)
+                local isDone, pct = readGeneratorStateFast(item)
+                local fillCol = isDone and COLOR_GEN_DONE_FILL or COLOR_GEN_WORK_FILL
+                local outCol = isDone and COLOR_GEN_DONE_OUTLINE or COLOR_GEN_WORK_OUTLINE
+                if entry.lastFill ~= fillCol then entry.Highlight.FillColor = fillCol; entry.lastFill = fillCol end
+                if entry.lastOutline ~= outCol then entry.Highlight.OutlineColor = outCol; entry.lastOutline = outCol end
+                if not entry.Highlight.Enabled then entry.Highlight.Enabled = true end
+                usedSlots += 1
+
+                if espShowTag then
+                    local newTitle = isDone and "[GENERATOR • 100% DONE]" or (pct and string.format("[GENERATOR • %d%%]", pct) or "[GENERATOR]")
+                    local newDist = string.format("%.0f studs", cand.dist)
+                    if entry.lastTitleText ~= newTitle then entry.TitleLabel.TextColor3 = outCol; entry.TitleLabel.Text = newTitle; entry.lastTitleText = newTitle end
+                    if entry.lastDistText ~= newDist then entry.DistLabel.Text = newDist; entry.lastDistText = newDist end
+                    if not entry.Billboard.Enabled then entry.Billboard.Enabled = true end
+                elseif entry.Billboard.Enabled then
+                    entry.Billboard.Enabled = false
+                end
+            end
+            for k in pairs(genEspEntries) do if not activeSet[k] then destroyEspEntry(genEspEntries, k) end end
+        end
+    end))
+
+    local espPage = ctx.CreateTab("ESP", "◈", 2)
+    ctx.AddSectionHeader(espPage, "ESP • In-Game & Spectate")
+    ctx.AddToggle(espPage, "Aktifkan ESP", "Zero-stutter ESP • Aktif di game & spectate", false, function(s)
+        espMasterEnabled = s
+        if s then scanWorkspaceObjectivesAsync(true) else clearAllEsp() end
+    end)
+    ctx.AddToggle(espPage, "ESP Killer (Merah)", "Sorot tubuh & nama Killer berwarna merah", true, function(s) espKillerEnabled = s end)
+    ctx.AddToggle(espPage, "ESP Player (Biru)", "Sorot tubuh & nama Player berwarna biru", true, function(s) espPlayerEnabled = s end)
+    ctx.AddToggle(espPage, "ESP Generator (Kuning → Hijau)", "Kuning saat diperbaiki • Hijau saat 100% selesai", true, function(s)
+        espGeneratorEnabled = s
+        if s and espMasterEnabled and not hasCompletedInitialScan then scanWorkspaceObjectivesAsync(false)
+        elseif not s then clearAllGeneratorEsp() end
+    end)
+    ctx.AddToggle(espPage, "ESP Tuas Gate (Ungu/Hijau)", "Hanya sorot tuas pembuka gate (tanpa gerbang/lobby)", true, function(s)
+        espGateEnabled = s
+        if s and espMasterEnabled and not hasCompletedInitialScan then scanWorkspaceObjectivesAsync(false)
+        elseif not s then clearAllGateEsp() end
+    end)
+    ctx.AddToggle(espPage, "Label Nama & Jarak", "Tampilkan nama pemain & jarak objek", true, function(s) espShowTag = s end)
+
+    ctx.AddSectionHeader(espPage, "Pengaturan Jarak & Diagnostik")
+    ctx.AddToggle(espPage, "Batasi Jarak ESP", "ON: Ikuti slider jarak • OFF: Deteksi seluruh map", true, function(s) espDistanceLimitEnabled = s end)
+    ctx.AddSlider(espPage, "Batas Jarak ESP", 50, 2500, 1000, "STUDS", function(v) espMaxDistance = v end)
+
+    local _, diagSub = ctx.AddActionButton(espPage, "Scan Ulang & Cek Status", "Refresh objek map & cetak ke Console (F9)", "INSPECT", ctx.Theme.AccentDark, function()
+        table.clear(roleCache)
+        scanWorkspaceObjectivesAsync(true)
+        local _, isSpectating = resolveObserverPosition()
+        local summary = { isSpectating and "Spectate/Lobby" or "InGame" }
+        for _, plr in ipairs(Players:GetPlayers()) do
+            local isK = getPlayerRoleFast(plr)
+            table.insert(summary, string.format("%s:%s", plr.Name, isK and "K" or "P"))
+        end
+        table.insert(summary, string.format("Gen:%d Tuas:%d", #cachedGenerators, #cachedGateLevers))
+        if diagSub then diagSub.Text = table.concat(summary, " • ") end
+    end)
+end
