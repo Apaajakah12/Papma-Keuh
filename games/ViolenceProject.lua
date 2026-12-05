@@ -11,7 +11,6 @@ return function(ctx)
         return
     end
 
-    -- Nonaktifkan injeksi menu dasar dari loader utama agar tab Player bersih tanpa tombol Reset Karakter
     if type(ctx.Profile) == "table" then
         ctx.Profile.IncludeBasic = false
     end
@@ -129,8 +128,9 @@ return function(ctx)
     -- KATEGORI 1: PLAYER (LARI, FLY, TELEPORT, INF JUMP, NOCLIP)
     -- ======================================================
     local vpSpeedEnabled = false
-    local vpSafeSpeedLimiter = true
-    local vpWalkSpeed = 22
+    local vpWalkSpeed = 28
+    local vpDefaultWalkSpeed = 16
+    local speedLockConn = nil
 
     local vpFlyEnabled = false
     local vpFlySpeed = 48
@@ -150,6 +150,89 @@ return function(ctx)
 
     local vpRayParams = RaycastParams.new()
     vpRayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+    local wallRayParams = RaycastParams.new()
+    wallRayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+    local function bindWalkSpeedGuard(char)
+        if speedLockConn then speedLockConn:Disconnect(); speedLockConn = nil end
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
+        if not hum then return end
+
+        if hum.WalkSpeed > 0 and hum.WalkSpeed < 24 then
+            vpDefaultWalkSpeed = hum.WalkSpeed
+        end
+        if vpSpeedEnabled and not vpFlyEnabled then
+            hum.WalkSpeed = vpWalkSpeed
+        end
+
+        speedLockConn = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+            if vpSpeedEnabled and not vpFlyEnabled and hum.Health > 0 then
+                if math.abs(hum.WalkSpeed - vpWalkSpeed) > 0.05 then
+                    hum.WalkSpeed = vpWalkSpeed
+                end
+            end
+        end)
+    end
+
+    local function applyCustomRunSpeed(dt)
+        if not vpSpeedEnabled or vpFlyEnabled then return end
+        local char = player.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 or hum.SeatPart ~= nil then return end
+
+        local state = hum:GetState()
+        if state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Seated or state == Enum.HumanoidStateType.Dead then
+            return
+        end
+
+        if math.abs(hum.WalkSpeed - vpWalkSpeed) > 0.05 then
+            hum.WalkSpeed = vpWalkSpeed
+        end
+
+        local moveDir = hum.MoveDirection
+        if moveDir.Magnitude <= 0.05 then return end
+
+        local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
+        if flatMove.Magnitude <= 0.001 then return end
+        local moveUnit = flatMove.Unit
+
+        local curVel = root.AssemblyLinearVelocity
+        local flatVel = Vector3.new(curVel.X, 0, curVel.Z)
+        local forwardSpeed = flatVel:Dot(moveUnit)
+
+        if forwardSpeed < vpWalkSpeed then
+            local targetVel = moveUnit * vpWalkSpeed
+            root.AssemblyLinearVelocity = Vector3.new(targetVel.X, curVel.Y, targetVel.Z)
+        end
+
+        if dt and dt > 0 and dt < 0.25 and forwardSpeed < (vpWalkSpeed - 1.5) then
+            local deficit = vpWalkSpeed - math.max(0, forwardSpeed)
+            local stepDist = deficit * dt
+            if stepDist > 0.001 then
+                if vpNoclipEnabled then
+                    root.CFrame = root.CFrame + (moveUnit * stepDist)
+                else
+                    wallRayParams.FilterDescendantsInstances = { char }
+                    local wallHit = workspace:Raycast(root.Position, moveUnit * (stepDist + 1.8), wallRayParams)
+                    if not wallHit or not wallHit.Instance.CanCollide then
+                        root.CFrame = root.CFrame + (moveUnit * stepDist)
+                    end
+                end
+            end
+        end
+    end
+
+    local function restoreDefaultWalkSpeed()
+        local char = player.Character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum.WalkSpeed = vpDefaultWalkSpeed end
+        end
+    end
 
     local function vpStopFlying()
         local wasFlying, savedPos, savedLook = vpFlyEnabled, vpFlyPos, vpFlyLook
@@ -171,6 +254,7 @@ return function(ctx)
                 hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
                 hum:SetStateEnabled(Enum.HumanoidStateType.Running, true)
                 hum:SetStateEnabled(Enum.HumanoidStateType.Landed, true)
+                if vpSpeedEnabled then hum.WalkSpeed = vpWalkSpeed end
             end
             if wasFlying and root and root.Parent then
                 root.AssemblyLinearVelocity = Vector3.zero
@@ -303,35 +387,47 @@ return function(ctx)
 
     ctx.SetCustomFlyToggle(vpToggleFlyMode)
 
-    ctx.TrackConnection(player.CharacterAdded:Connect(function()
+    if player.Character then bindWalkSpeedGuard(player.Character) end
+    ctx.TrackConnection(player.CharacterAdded:Connect(function(newChar)
         vpStopFlying()
         if vpFlyToggleObj then vpFlyToggleObj.Set(false, true) end
+        bindWalkSpeedGuard(newChar)
     end))
 
-    -- 1.1 Lari (Speed Boost Anti-Rubberband)
-    ctx.AddSectionHeader(ctx.PlayerPage, "Kecepatan & Gerak (Anti-Rubberband)")
-    ctx.TrackConnection(RunService.Heartbeat:Connect(function()
-        if not vpSpeedEnabled or vpFlyEnabled then return end
+    -- 1.1 Lari (Tanpa Server Safe Limiter)
+    ctx.AddSectionHeader(ctx.PlayerPage, "Kecepatan & Gerak")
+    ctx.TrackConnection(RunService.RenderStepped:Connect(function(dt)
+        if vpSpeedEnabled and not vpFlyEnabled then
+            applyCustomRunSpeed(dt)
+        end
+    end))
+
+    ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
+        if vpSpeedEnabled and not vpFlyEnabled then
+            applyCustomRunSpeed(dt)
+        end
+    end))
+
+    ctx.AddToggle(ctx.PlayerPage, "Aktifkan Lari (Speed)", "Tingkatkan kecepatan lari karakter secara bebas & mulus", false, function(s)
+        vpSpeedEnabled = s
         local char = player.Character
-        if not char then return end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        local root = char:FindFirstChild("HumanoidRootPart")
-        if not hum or not root or hum.Health <= 0 or hum.SeatPart ~= nil then return end
-        local state = hum:GetState()
-        if state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Seated or state == Enum.HumanoidStateType.Dead then return end
-        local moveDir = hum.MoveDirection
-        if moveDir.Magnitude <= 0.05 then return end
-        local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
-        if flatMove.Magnitude <= 0.001 then return end
-        local targetSpd = vpSafeSpeedLimiter and math.min(vpWalkSpeed, 22.5) or vpWalkSpeed
-        local currentVel = root.AssemblyLinearVelocity
-        local blended = Vector3.new(currentVel.X, 0, currentVel.Z):Lerp(flatMove.Unit * targetSpd, 0.35)
-        root.AssemblyLinearVelocity = Vector3.new(blended.X, currentVel.Y, blended.Z)
-    end))
-
-    ctx.AddToggle(ctx.PlayerPage, "Server Safe Limiter (≤22.5)", "Batas kecepatan optimal agar tidak ditarik mundur", true, function(s) vpSafeSpeedLimiter = s end)
-    ctx.AddToggle(ctx.PlayerPage, "Speed Boost (Physics Smooth)", "Lari mulus terintegrasi fisika tanpa lari di tempat", false, function(s) vpSpeedEnabled = s end)
-    ctx.AddSlider(ctx.PlayerPage, "Kecepatan Lari (Optimal 22)", 16, 65, 22, "WS", function(v) vpWalkSpeed = v end)
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if s then
+            if hum and hum.WalkSpeed > 0 and hum.WalkSpeed < 24 then
+                vpDefaultWalkSpeed = hum.WalkSpeed
+            end
+            if hum then hum.WalkSpeed = vpWalkSpeed end
+        else
+            restoreDefaultWalkSpeed()
+        end
+    end)
+    ctx.AddSlider(ctx.PlayerPage, "Kecepatan Lari", 16, 80, 28, "WS", function(v)
+        vpWalkSpeed = v
+        if vpSpeedEnabled and not vpFlyEnabled and player.Character then
+            local hum = player.Character:FindFirstChildOfClass("Humanoid")
+            if hum then hum.WalkSpeed = vpWalkSpeed end
+        end
+    end)
 
     -- 1.2 Stealth Fly
     ctx.AddSectionHeader(ctx.PlayerPage, "Stealth Fly & Server Bypass")
@@ -918,10 +1014,7 @@ return function(ctx)
     local killerAntiFlashEnabled = false
     local killerAntiSlowEnabled = false
 
-    local FLASH_GUI_KEYWORDS = {
-        "flash", "blind", "whiteout", "white", "stun", "glare", "light",
-        "flare", "bang", "daze", "smoke", "burn", "eye", "beam", "bright"
-    }
+    local FLASH_GUI_KEYWORDS = { "flash", "blind", "whiteout", "white", "stun", "glare", "light", "flare", "bang", "daze", "smoke", "burn", "eye", "beam", "bright" }
     local BLIND_ATTR_KEYWORDS = { "blind", "flash", "whiteout", "glare", "daze" }
     local SLOW_ATTR_KEYWORDS = { "slow", "hinder", "stun", "freeze", "trap", "snare", "web", "cripple", "parry", "dagger" }
 
@@ -936,13 +1029,7 @@ return function(ctx)
         table.clear(baselinePostFx)
         for _, inst in ipairs(Lighting:GetDescendants()) do
             if inst:IsA("ColorCorrectionEffect") then
-                baselinePostFx[inst] = {
-                    Brightness = inst.Brightness,
-                    Contrast = inst.Contrast,
-                    Saturation = inst.Saturation,
-                    TintColor = inst.TintColor,
-                    Enabled = inst.Enabled,
-                }
+                baselinePostFx[inst] = { Brightness = inst.Brightness, Contrast = inst.Contrast, Saturation = inst.Saturation, TintColor = inst.TintColor, Enabled = inst.Enabled }
             elseif inst:IsA("BlurEffect") then
                 baselinePostFx[inst] = { Size = inst.Size, Enabled = inst.Enabled }
             elseif inst:IsA("BloomEffect") then
@@ -956,9 +1043,7 @@ return function(ctx)
         for inst, props in pairs(baselinePostFx) do
             if inst and inst.Parent then
                 pcall(function()
-                    for k, v in pairs(props) do
-                        inst[k] = v
-                    end
+                    for k, v in pairs(props) do inst[k] = v end
                 end)
             end
         end
@@ -985,9 +1070,7 @@ return function(ctx)
 
         if guiObj:IsA("Frame") or guiObj:IsA("ImageLabel") or guiObj:IsA("CanvasGroup") then
             local nameMatch = matchesAny(guiObj.Name, FLASH_GUI_KEYWORDS) or (ancestorGui and matchesAny(ancestorGui.Name, FLASH_GUI_KEYWORDS))
-            local sizeScaleX = guiObj.Size.X.Scale
-            local sizeScaleY = guiObj.Size.Y.Scale
-            local isFullscreen = (sizeScaleX >= 0.85 and sizeScaleY >= 0.85)
+            local isFullscreen = (guiObj.Size.X.Scale >= 0.85 and guiObj.Size.Y.Scale >= 0.85)
             local isWhiteBg = isBrightWhiteColor(guiObj.BackgroundColor3) and guiObj.BackgroundTransparency < 0.82
 
             if (nameMatch and (isFullscreen or isWhiteBg)) or (isFullscreen and isWhiteBg) then
@@ -1007,7 +1090,6 @@ return function(ctx)
 
     local function sweepAntiFlash()
         if not killerAntiFlashEnabled then return end
-
         if Lighting.ExposureCompensation > (baselineExposure + 0.35) then
             Lighting.ExposureCompensation = baselineExposure
         end
@@ -1017,14 +1099,10 @@ return function(ctx)
                 local base = baselinePostFx[inst]
                 if base then
                     if inst.Brightness > (base.Brightness + 0.15) then inst.Brightness = base.Brightness end
-                    if isBrightWhiteColor(inst.TintColor) and not isBrightWhiteColor(base.TintColor) then
-                        inst.TintColor = base.TintColor
-                    end
+                    if isBrightWhiteColor(inst.TintColor) and not isBrightWhiteColor(base.TintColor) then inst.TintColor = base.TintColor end
                     if inst.Contrast > (base.Contrast + 0.35) then inst.Contrast = base.Contrast end
-                else
-                    if inst.Brightness > 0.15 or isBrightWhiteColor(inst.TintColor) or matchesAny(inst.Name, FLASH_GUI_KEYWORDS) then
-                        inst.Enabled = false
-                    end
+                elseif inst.Brightness > 0.15 or isBrightWhiteColor(inst.TintColor) or matchesAny(inst.Name, FLASH_GUI_KEYWORDS) then
+                    inst.Enabled = false
                 end
             elseif inst:IsA("BlurEffect") and inst.Enabled then
                 local base = baselinePostFx[inst]
@@ -1045,21 +1123,15 @@ return function(ctx)
 
         local pGui = player:FindFirstChild("PlayerGui")
         if pGui then
-            for _, desc in ipairs(pGui:GetDescendants()) do
-                neutralizeFlashOverlay(desc)
-            end
+            for _, desc in ipairs(pGui:GetDescendants()) do neutralizeFlashOverlay(desc) end
         end
 
-        local char = player.Character
-        for _, scope in ipairs({ player, char }) do
+        for _, scope in ipairs({ player, player.Character }) do
             if scope then
                 for attrName, attrVal in pairs(scope:GetAttributes()) do
                     if matchesAny(attrName, BLIND_ATTR_KEYWORDS) then
-                        if type(attrVal) == "boolean" and attrVal == true then
-                            scope:SetAttribute(attrName, false)
-                        elseif type(attrVal) == "number" and attrVal > 0 then
-                            scope:SetAttribute(attrName, 0)
-                        end
+                        if type(attrVal) == "boolean" and attrVal == true then scope:SetAttribute(attrName, false)
+                        elseif type(attrVal) == "number" and attrVal > 0 then scope:SetAttribute(attrName, 0) end
                     end
                 end
             end
@@ -1067,27 +1139,17 @@ return function(ctx)
     end
 
     local function bindCharacterAntiSlow(char)
-        if activeWalkSpeedConn then
-            activeWalkSpeedConn:Disconnect()
-            activeWalkSpeedConn = nil
-        end
+        if activeWalkSpeedConn then activeWalkSpeedConn:Disconnect(); activeWalkSpeedConn = nil end
         if not char then return end
         local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
         if not hum then return end
 
-        if hum.WalkSpeed >= 16 then
-            killerNormalWalkSpeed = hum.WalkSpeed
-        else
-            killerNormalWalkSpeed = 16
-        end
-
+        killerNormalWalkSpeed = (hum.WalkSpeed >= 16) and hum.WalkSpeed or 16
         activeWalkSpeedConn = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
             if not killerAntiSlowEnabled then return end
             local currentSpd = hum.WalkSpeed
             if currentSpd >= killerNormalWalkSpeed then
-                if currentSpd <= 32 then
-                    killerNormalWalkSpeed = currentSpd
-                end
+                if currentSpd <= 32 then killerNormalWalkSpeed = currentSpd end
             elseif currentSpd < killerNormalWalkSpeed then
                 hum.WalkSpeed = killerNormalWalkSpeed
             end
@@ -1101,15 +1163,11 @@ return function(ctx)
     end))
 
     ctx.TrackConnection(Lighting.DescendantAdded:Connect(function()
-        if killerAntiFlashEnabled then
-            task.defer(sweepAntiFlash)
-        end
+        if killerAntiFlashEnabled then task.defer(sweepAntiFlash) end
     end))
 
     ctx.TrackConnection(RunService.RenderStepped:Connect(function()
-        if killerAntiFlashEnabled then
-            sweepAntiFlash()
-        end
+        if killerAntiFlashEnabled then sweepAntiFlash() end
     end))
 
     ctx.TrackConnection(RunService.Heartbeat:Connect(function()
@@ -1126,22 +1184,15 @@ return function(ctx)
             killerNormalWalkSpeed = hum.WalkSpeed
         end
 
-        if hum.PlatformStand then
-            hum.PlatformStand = false
-        end
-        if root.Anchored and not hum.SeatPart then
-            root.Anchored = false
-        end
+        if hum.PlatformStand then hum.PlatformStand = false end
+        if root.Anchored and not hum.SeatPart then root.Anchored = false end
 
         for _, scope in ipairs({ player, char }) do
             if scope then
                 for attrName, attrVal in pairs(scope:GetAttributes()) do
                     if matchesAny(attrName, SLOW_ATTR_KEYWORDS) then
-                        if type(attrVal) == "boolean" and attrVal == true then
-                            scope:SetAttribute(attrName, false)
-                        elseif type(attrVal) == "number" and attrVal > 0 then
-                            scope:SetAttribute(attrName, 0)
-                        end
+                        if type(attrVal) == "boolean" and attrVal == true then scope:SetAttribute(attrName, false)
+                        elseif type(attrVal) == "number" and attrVal > 0 then scope:SetAttribute(attrName, 0) end
                     end
                 end
             end
@@ -1151,24 +1202,15 @@ return function(ctx)
     ctx.AddSectionHeader(killerPage, "Killer • Vision & Anti-Debuff")
     ctx.AddToggle(killerPage, "Anti-Flash (Senter & Flashbang)", "Hilangkan layar putih/buta akibat senter, flashbang & flare Survivor", false, function(state)
         killerAntiFlashEnabled = state
-        if state then
-            captureLightingBaseline()
-            sweepAntiFlash()
-        else
-            restoreLightingBaseline()
-        end
+        if state then captureLightingBaseline(); sweepAntiFlash() else restoreLightingBaseline() end
     end)
     ctx.AddToggle(killerPage, "Anti-Slow (Efek Item & Senjata)", "Cegah perlambatan gerak akibat senter, parry, trap & item Survivor", false, function(state)
         killerAntiSlowEnabled = state
         if state and player.Character then
             local hum = player.Character:FindFirstChildOfClass("Humanoid")
             if hum then
-                if hum.WalkSpeed >= 16 then
-                    killerNormalWalkSpeed = hum.WalkSpeed
-                else
-                    killerNormalWalkSpeed = 16
-                    hum.WalkSpeed = 16
-                end
+                if hum.WalkSpeed >= 16 then killerNormalWalkSpeed = hum.WalkSpeed
+                else killerNormalWalkSpeed = 16; hum.WalkSpeed = 16 end
             end
         end
     end)
@@ -1202,14 +1244,9 @@ return function(ctx)
     local LOBBY_BLOCK_KEYWORDS = { "lobby", "waiting", "intermission", "spawnbox", "pregame", "menu", "shop", "store" }
     local LEVER_KEYWORDS = { "lever", "switch", "handle", "keypad", "panel", "console", "button", "tuas" }
 
-    local espEntries = {}
-    local genEspEntries = {}
-    local gateEspEntries = {}
-    local cachedGenerators = {}
-    local cachedGateLevers = {}
-    local isScanningWorld = false
-    local hasCompletedInitialScan = false
-    local pendingRescan = false
+    local espEntries, genEspEntries, gateEspEntries = {}, {}, {}
+    local cachedGenerators, cachedGateLevers = {}, {}
+    local isScanningWorld, hasCompletedInitialScan, pendingRescan = false, false, false
 
     local function isInLobbyHierarchy(inst)
         local cur = inst
@@ -1239,12 +1276,8 @@ return function(ctx)
         if cam then
             local camPos = cam.CFrame.Position
             local subj = cam.CameraSubject
-            if subj and localChar and not subj:IsDescendantOf(localChar) then
-                return camPos, true
-            end
-            if not localRoot or (camPos - localRoot.Position).Magnitude > 35 then
-                return camPos, true
-            end
+            if subj and localChar and not subj:IsDescendantOf(localChar) then return camPos, true end
+            if not localRoot or (camPos - localRoot.Position).Magnitude > 35 then return camPos, true end
         end
         if localRoot then return localRoot.Position, false end
         return cam and cam.CFrame.Position or nil, true
@@ -1665,12 +1698,11 @@ return function(ctx)
         if gateEspEntries[desc] then destroyEspEntry(gateEspEntries, desc) end
     end))
 
-    -- ======================================================
-    -- PEMBERSIHAN TOTAL SAAT SKRIP DIMATIKAN (UNLOAD X)
-    -- ======================================================
     ctx.RegisterCleanup(function()
         vpSpeedEnabled = false
         vpInfJumpEnabled = false
+        if speedLockConn then speedLockConn:Disconnect(); speedLockConn = nil end
+        restoreDefaultWalkSpeed()
         vpStopFlying()
         vpDisableNoclipAndRestore()
 
@@ -1686,10 +1718,7 @@ return function(ctx)
             restoreLightingBaseline()
         end
         killerAntiSlowEnabled = false
-        if activeWalkSpeedConn then
-            activeWalkSpeedConn:Disconnect()
-            activeWalkSpeedConn = nil
-        end
+        if activeWalkSpeedConn then activeWalkSpeedConn:Disconnect(); activeWalkSpeedConn = nil end
 
         espMasterEnabled = false
         clearAllEsp()
