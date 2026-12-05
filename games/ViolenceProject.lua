@@ -128,9 +128,11 @@ return function(ctx)
     -- KATEGORI 1: PLAYER (LARI, FLY, TELEPORT, INF JUMP, NOCLIP)
     -- ======================================================
     local vpSpeedEnabled = false
-    local vpWalkSpeed = 28
+    local vpWalkSpeed = 26
     local vpDefaultWalkSpeed = 16
     local speedLockConn = nil
+    local lastRunPos = nil
+    local rubberbandPauseUntil = 0
 
     local vpFlyEnabled = false
     local vpFlySpeed = 48
@@ -151,11 +153,10 @@ return function(ctx)
     local vpRayParams = RaycastParams.new()
     vpRayParams.FilterType = Enum.RaycastFilterType.Exclude
 
-    local wallRayParams = RaycastParams.new()
-    wallRayParams.FilterType = Enum.RaycastFilterType.Exclude
-
     local function bindWalkSpeedGuard(char)
         if speedLockConn then speedLockConn:Disconnect(); speedLockConn = nil end
+        lastRunPos = nil
+        rubberbandPauseUntil = 0
         if not char then return end
         local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
         if not hum then return end
@@ -176,57 +177,9 @@ return function(ctx)
         end)
     end
 
-    local function applyCustomRunSpeed(dt)
-        if not vpSpeedEnabled or vpFlyEnabled then return end
-        local char = player.Character
-        if not char then return end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        local root = char:FindFirstChild("HumanoidRootPart")
-        if not hum or not root or hum.Health <= 0 or hum.SeatPart ~= nil then return end
-
-        local state = hum:GetState()
-        if state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Seated or state == Enum.HumanoidStateType.Dead then
-            return
-        end
-
-        if math.abs(hum.WalkSpeed - vpWalkSpeed) > 0.05 then
-            hum.WalkSpeed = vpWalkSpeed
-        end
-
-        local moveDir = hum.MoveDirection
-        if moveDir.Magnitude <= 0.05 then return end
-
-        local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
-        if flatMove.Magnitude <= 0.001 then return end
-        local moveUnit = flatMove.Unit
-
-        local curVel = root.AssemblyLinearVelocity
-        local flatVel = Vector3.new(curVel.X, 0, curVel.Z)
-        local forwardSpeed = flatVel:Dot(moveUnit)
-
-        if forwardSpeed < vpWalkSpeed then
-            local targetVel = moveUnit * vpWalkSpeed
-            root.AssemblyLinearVelocity = Vector3.new(targetVel.X, curVel.Y, targetVel.Z)
-        end
-
-        if dt and dt > 0 and dt < 0.25 and forwardSpeed < (vpWalkSpeed - 1.5) then
-            local deficit = vpWalkSpeed - math.max(0, forwardSpeed)
-            local stepDist = deficit * dt
-            if stepDist > 0.001 then
-                if vpNoclipEnabled then
-                    root.CFrame = root.CFrame + (moveUnit * stepDist)
-                else
-                    wallRayParams.FilterDescendantsInstances = { char }
-                    local wallHit = workspace:Raycast(root.Position, moveUnit * (stepDist + 1.8), wallRayParams)
-                    if not wallHit or not wallHit.Instance.CanCollide then
-                        root.CFrame = root.CFrame + (moveUnit * stepDist)
-                    end
-                end
-            end
-        end
-    end
-
     local function restoreDefaultWalkSpeed()
+        lastRunPos = nil
+        rubberbandPauseUntil = 0
         local char = player.Character
         if char then
             local hum = char:FindFirstChildOfClass("Humanoid")
@@ -239,6 +192,7 @@ return function(ctx)
         vpFlyEnabled = false
         vpIsPulsingGround = false
         vpFlyPos = nil
+        lastRunPos = nil
         if vpFlyRenderConn then vpFlyRenderConn:Disconnect(); vpFlyRenderConn = nil end
         if vpFlySteppedConn then vpFlySteppedConn:Disconnect(); vpFlySteppedConn = nil end
         if vpFlyHeartbeatConn then vpFlyHeartbeatConn:Disconnect(); vpFlyHeartbeatConn = nil end
@@ -394,22 +348,76 @@ return function(ctx)
         bindWalkSpeedGuard(newChar)
     end))
 
-    -- 1.1 Lari (Tanpa Server Safe Limiter)
+    -- 1.1 Lari (Zero-Rubberband Smooth Run Engine — Mulus Saat Ditahan / Pendam)
     ctx.AddSectionHeader(ctx.PlayerPage, "Kecepatan & Gerak")
-    ctx.TrackConnection(RunService.RenderStepped:Connect(function(dt)
-        if vpSpeedEnabled and not vpFlyEnabled then
-            applyCustomRunSpeed(dt)
+    ctx.TrackConnection(RunService.Heartbeat:Connect(function()
+        if not vpSpeedEnabled or vpFlyEnabled then
+            lastRunPos = nil
+            return
+        end
+
+        local char = player.Character
+        if not char then lastRunPos = nil; return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 or hum.SeatPart ~= nil then
+            lastRunPos = nil
+            return
+        end
+
+        local state = hum:GetState()
+        if state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Seated or state == Enum.HumanoidStateType.Dead then
+            lastRunPos = root.Position
+            return
+        end
+
+        -- Kunci WalkSpeed murni tanpa manipulasi CFrame agar tidak memicu server rollback saat tombol ditahan
+        if math.abs(hum.WalkSpeed - vpWalkSpeed) > 0.05 then
+            hum.WalkSpeed = vpWalkSpeed
+        end
+
+        local moveDir = hum.MoveDirection
+        if moveDir.Magnitude <= 0.05 then
+            lastRunPos = root.Position
+            return
+        end
+
+        local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
+        if flatMove.Magnitude <= 0.001 then
+            lastRunPos = root.Position
+            return
+        end
+        local moveUnit = flatMove.Unit
+        local curPos = root.Position
+        local now = tick()
+
+        -- Deteksi jika server menarik mundur posisi (rollback) pada kecepatan tinggi & beri jeda sinkronisasi singkat
+        if lastRunPos then
+            local stepProgress = (curPos - lastRunPos):Dot(moveUnit)
+            if stepProgress < -0.85 then
+                rubberbandPauseUntil = now + 0.22
+                lastRunPos = curPos
+                return
+            end
+        end
+        lastRunPos = curPos
+
+        -- Selaraskan kecepatan horizontal secara halus saat tombol ditahan (pendam)
+        if now >= rubberbandPauseUntil then
+            local curVel = root.AssemblyLinearVelocity
+            local flatVel = Vector3.new(curVel.X, 0, curVel.Z)
+            local forwardSpd = flatVel:Dot(moveUnit)
+            if forwardSpd < (vpWalkSpeed - 0.5) then
+                local blended = flatVel:Lerp(moveUnit * vpWalkSpeed, 0.55)
+                root.AssemblyLinearVelocity = Vector3.new(blended.X, curVel.Y, blended.Z)
+            end
         end
     end))
 
-    ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
-        if vpSpeedEnabled and not vpFlyEnabled then
-            applyCustomRunSpeed(dt)
-        end
-    end))
-
-    ctx.AddToggle(ctx.PlayerPage, "Aktifkan Lari (Speed)", "Tingkatkan kecepatan lari karakter secara bebas & mulus", false, function(s)
+    ctx.AddToggle(ctx.PlayerPage, "Aktifkan Lari (Speed)", "Lari kencang & stabil saat ditahan maupun tap tanpa jalan di tempat", false, function(s)
         vpSpeedEnabled = s
+        lastRunPos = nil
+        rubberbandPauseUntil = 0
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if s then
@@ -421,7 +429,7 @@ return function(ctx)
             restoreDefaultWalkSpeed()
         end
     end)
-    ctx.AddSlider(ctx.PlayerPage, "Kecepatan Lari", 16, 80, 28, "WS", function(v)
+    ctx.AddSlider(ctx.PlayerPage, "Kecepatan Lari", 16, 80, 26, "WS", function(v)
         vpWalkSpeed = v
         if vpSpeedEnabled and not vpFlyEnabled and player.Character then
             local hum = player.Character:FindFirstChildOfClass("Humanoid")
@@ -634,6 +642,7 @@ return function(ctx)
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
         root.CFrame = destCFrame
+        lastRunPos = destCFrame.Position
         if vpFlyEnabled then vpFlyPos = destCFrame.Position end
         showTpFeedback("Berhasil TP ke @" .. vpSelectedTarget.Name, ctx.Theme.Success)
     end)
