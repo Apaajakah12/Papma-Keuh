@@ -1,9 +1,9 @@
 --[[
     ==========================================================
     PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA
-    Tahap 1 : Password Gate (COLLAPS2026)
-    Tahap 2 : Basic Hub (Tanpa Auto-Detect PlaceId)
-    Tahap 3 : Tab Info -> Menu Game (Search Otomatis A-Z + OK)
+    1. Password Gate : Wajib masukkan password (COLLAPS2026)
+    2. Basic Mode    : Pasca-password tetap di Basic Mode (tanpa PlaceId)
+    3. Menu Game     : Tab Info -> Search Otomatis A-Z + Tombol OK
     ==========================================================
 ]]
 
@@ -14,35 +14,33 @@ local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
 
--- Konfigurasi Keamanan & Repositori
+-- Konfigurasi Password & Repositori
 local REQUIRED_PASSWORD = "COLLAPS2026"
 local REPO_BASE_URL = "https://raw.githubusercontent.com/Apaajakah12/Papma-Keuh/refs/heads/main/"
 
 local GATE_GUI_NAME = "PapmaKeuhPasswordGate"
 local HUB_GUI_NAME  = "PapmaKeuhModern"
 
--- Bersihkan sisa GUI lama jika skrip dijalankan ulang
-local function destroyExistingGui(guiName)
+local function destroyGuiByName(name)
     pcall(function()
-        if CoreGui:FindFirstChild(guiName) then CoreGui[guiName]:Destroy() end
+        if CoreGui:FindFirstChild(name) then CoreGui[name]:Destroy() end
     end)
     pcall(function()
         local pGui = player:FindFirstChild("PlayerGui")
-        if pGui and pGui:FindFirstChild(guiName) then pGui[guiName]:Destroy() end
+        if pGui and pGui:FindFirstChild(name) then pGui[name]:Destroy() end
     end)
 end
 
-destroyExistingGui(GATE_GUI_NAME)
-destroyExistingGui(HUB_GUI_NAME)
+destroyGuiByName(GATE_GUI_NAME)
+destroyGuiByName(HUB_GUI_NAME)
 
 -- ======================================================
--- KATALOG GAME TERDAFTAR (DIURUTKAN OTOMATIS A - Z)
+-- KATALOG GAME (OTOMATIS DIURUTKAN A - Z)
 -- ======================================================
 local GAME_CATALOG = {
     {
         Name = "Violence Project",
         File = "games/ViolenceProject.lua",
-        Description = "Auto Tap-Pulse Run, Stealth Fly, Auto Parry, Anti-Flash/Slow & ESP"
     },
     -- Tambahkan daftar game lain di sini; sistem otomatis mengurutkannya A-Z
 }
@@ -52,7 +50,7 @@ table.sort(GAME_CATALOG, function(a, b)
 end)
 
 -- ======================================================
--- TEMA WARNA UNIVERSAL
+-- PALET WARNA & UTILITAS
 -- ======================================================
 local Theme = {
     BgMain      = Color3.fromRGB(13, 17, 23),
@@ -69,19 +67,19 @@ local Theme = {
     Warning     = Color3.fromRGB(245, 175, 55),
 }
 
-local function attachDraggable(dragHandle, targetFrame)
+local function makeDraggable(handle, target)
     local dragging, dragInput, dragStart, startPos
-    dragHandle.InputBegan:Connect(function(input)
+    handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
             dragStart = input.Position
-            startPos = targetFrame.Position
+            startPos = target.Position
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then dragging = false end
             end)
         end
     end)
-    dragHandle.InputChanged:Connect(function(input)
+    handle.InputChanged:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
             dragInput = input
         end
@@ -89,16 +87,16 @@ local function attachDraggable(dragHandle, targetFrame)
     UserInputService.InputChanged:Connect(function(input)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
-            targetFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end)
 end
 
 -- ======================================================
--- FUNGSI UTAMA: BUKA BASIC HUB (SETELAH PASSWORD BENAR)
+-- FASE 2: ANTARMUKA BASIC HUB (TANPA AUTO-DETECT GAME)
 -- ======================================================
-local function openBasicHub()
-    destroyExistingGui(HUB_GUI_NAME)
+local function launchBasicHub()
+    destroyGuiByName(HUB_GUI_NAME)
 
     local Utils = {}
 
@@ -142,7 +140,6 @@ local function openBasicHub()
         end
     end
 
-    -- Pembuatan ScreenGui Basic Hub
     local screenGui = Instance.new("ScreenGui")
     screenGui.Name = HUB_GUI_NAME
     screenGui.ResetOnSpawn = false
@@ -153,8 +150,8 @@ local function openBasicHub()
     end
 
     local mainFrame = Instance.new("Frame", screenGui)
-    mainFrame.Size = UDim2.new(0, 490, 0, 325)
-    mainFrame.Position = UDim2.new(0.5, -245, 0.5, -162)
+    mainFrame.Size = UDim2.new(0, 510, 0, 340)
+    mainFrame.Position = UDim2.new(0.5, -255, 0.5, -170)
     mainFrame.BackgroundColor3 = Theme.BgMain
     mainFrame.BorderSizePixel = 0
     mainFrame.Active = true
@@ -163,59 +160,79 @@ local function openBasicHub()
     mainStroke.Color = Theme.Border
     mainStroke.Thickness = 1
 
+    -- Topbar
     local topBar = Instance.new("Frame", mainFrame)
-    topBar.Size = UDim2.new(1, 0, 0, 34)
+    topBar.Size = UDim2.new(1, 0, 0, 36)
     topBar.BackgroundColor3 = Theme.BgSidebar
     topBar.BorderSizePixel = 0
     Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
-    attachDraggable(topBar, mainFrame)
+    makeDraggable(topBar, mainFrame)
 
-    local titleLbl = Instance.new("TextLabel", topBar)
-    titleLbl.Position = UDim2.new(0, 12, 0, 0)
-    titleLbl.Size = UDim2.new(1, -90, 1, 0)
-    titleLbl.BackgroundTransparency = 1
-    titleLbl.Text = "PAPMA KEUH  •  BASIC HUB"
-    titleLbl.TextColor3 = Theme.Accent
-    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-    titleLbl.Font = Enum.Font.GothamBlack
-    titleLbl.TextSize = 11.5
+    local brandLbl = Instance.new("TextLabel", topBar)
+    brandLbl.Position = UDim2.new(0, 12, 0, 0)
+    brandLbl.Size = UDim2.new(0, 118, 1, 0)
+    brandLbl.BackgroundTransparency = 1
+    brandLbl.Text = "⚡ PAPMA KEUH"
+    brandLbl.TextColor3 = Theme.TextPrimary
+    brandLbl.TextXAlignment = Enum.TextXAlignment.Left
+    brandLbl.Font = Enum.Font.GothamBlack
+    brandLbl.TextSize = 11.5
+
+    local modeBadge = Instance.new("Frame", topBar)
+    modeBadge.Position = UDim2.new(0, 134, 0.5, -10)
+    modeBadge.Size = UDim2.new(0, 150, 0, 20)
+    modeBadge.BackgroundColor3 = Theme.BgInput
+    modeBadge.BorderSizePixel = 0
+    Instance.new("UICorner", modeBadge).CornerRadius = UDim.new(0, 5)
+    local modeBadgeStroke = Instance.new("UIStroke", modeBadge)
+    modeBadgeStroke.Color = Theme.AccentDark
+    modeBadgeStroke.Thickness = 0.8
+
+    local modeBadgeLbl = Instance.new("TextLabel", modeBadge)
+    modeBadgeLbl.Size = UDim2.new(1, 0, 1, 0)
+    modeBadgeLbl.BackgroundTransparency = 1
+    modeBadgeLbl.Text = "BASIC MODE"
+    modeBadgeLbl.TextColor3 = Theme.Accent
+    modeBadgeLbl.Font = Enum.Font.GothamBlack
+    modeBadgeLbl.TextSize = 9.5
 
     local minBtn = Instance.new("TextButton", topBar)
     minBtn.Position = UDim2.new(1, -56, 0.5, -10)
     minBtn.Size = UDim2.new(0, 22, 0, 20)
     minBtn.BackgroundColor3 = Theme.BgInput
-    minBtn.Text = "—"
+    minBtn.Text = "-"
     minBtn.TextColor3 = Theme.TextPrimary
     minBtn.Font = Enum.Font.GothamBold
-    minBtn.TextSize = 10
+    minBtn.TextSize = 11
     Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 5)
 
     local closeBtn = Instance.new("TextButton", topBar)
     closeBtn.Position = UDim2.new(1, -30, 0.5, -10)
     closeBtn.Size = UDim2.new(0, 22, 0, 20)
     closeBtn.BackgroundColor3 = Theme.Danger
-    closeBtn.Text = "✕"
+    closeBtn.Text = "X"
     closeBtn.TextColor3 = Color3.new(1, 1, 1)
-    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.Font = Enum.Font.GothamBlack
     closeBtn.TextSize = 10
     Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 5)
 
     local bodyFrame = Instance.new("Frame", mainFrame)
-    bodyFrame.Position = UDim2.new(0, 0, 0, 34)
-    bodyFrame.Size = UDim2.new(1, 0, 1, -34)
+    bodyFrame.Position = UDim2.new(0, 0, 0, 36)
+    bodyFrame.Size = UDim2.new(1, 0, 1, -36)
     bodyFrame.BackgroundTransparency = 1
 
     local isMinimized = false
     minBtn.MouseButton1Click:Connect(function()
         isMinimized = not isMinimized
         bodyFrame.Visible = not isMinimized
-        mainFrame.Size = isMinimized and UDim2.new(0, 490, 0, 34) or UDim2.new(0, 490, 0, 325)
-        minBtn.Text = isMinimized and "+" or "—"
+        mainFrame.Size = isMinimized and UDim2.new(0, 510, 0, 36) or UDim2.new(0, 510, 0, 340)
+        minBtn.Text = isMinimized and "+" or "-"
     end)
 
+    -- Sidebar
     local sidebar = Instance.new("Frame", bodyFrame)
     sidebar.Position = UDim2.new(0, 8, 0, 8)
-    sidebar.Size = UDim2.new(0, 112, 1, -16)
+    sidebar.Size = UDim2.new(0, 118, 1, -16)
     sidebar.BackgroundColor3 = Theme.BgSidebar
     sidebar.BorderSizePixel = 0
     Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 8)
@@ -223,20 +240,32 @@ local function openBasicHub()
     sideStroke.Color = Theme.Border
     sideStroke.Thickness = 0.8
 
-    local sideList = Instance.new("UIListLayout", sidebar)
+    local sideBtnHolder = Instance.new("Frame", sidebar)
+    sideBtnHolder.Position = UDim2.new(0, 6, 0, 8)
+    sideBtnHolder.Size = UDim2.new(1, -12, 1, -44)
+    sideBtnHolder.BackgroundTransparency = 1
+
+    local sideList = Instance.new("UIListLayout", sideBtnHolder)
     sideList.Padding = UDim.new(0, 5)
     sideList.SortOrder = Enum.SortOrder.LayoutOrder
-    local sidePad = Instance.new("UIPadding", sidebar)
-    sidePad.PaddingTop = UDim.new(0, 8)
-    sidePad.PaddingLeft = UDim.new(0, 6)
-    sidePad.PaddingRight = UDim.new(0, 6)
+
+    local keyHintLbl = Instance.new("TextLabel", sidebar)
+    keyHintLbl.Position = UDim2.new(0, 6, 1, -32)
+    keyHintLbl.Size = UDim2.new(1, -12, 0, 26)
+    keyHintLbl.BackgroundTransparency = 1
+    keyHintLbl.Text = "[RShift] Hide/Show\n[F] Stealth Fly"
+    keyHintLbl.TextColor3 = Theme.TextMuted
+    keyHintLbl.Font = Enum.Font.Gotham
+    keyHintLbl.TextSize = 8.5
 
     local contentHolder = Instance.new("Frame", bodyFrame)
-    contentHolder.Position = UDim2.new(0, 128, 0, 8)
-    contentHolder.Size = UDim2.new(1, -136, 1, -16)
+    contentHolder.Position = UDim2.new(0, 134, 0, 8)
+    contentHolder.Size = UDim2.new(1, -142, 1, -16)
     contentHolder.BackgroundTransparency = 1
 
-    -- Sistem Tab & UI Builder
+    -- ======================================================
+    -- SISTEM TAB & KOMPONEN UI
+    -- ======================================================
     local tabs = {}
     local activeTabName = nil
     local moduleTabs = {}
@@ -254,8 +283,9 @@ local function openBasicHub()
         for tName, tData in pairs(tabs) do
             local isSelected = (tName == name)
             tData.Page.Visible = isSelected
-            tData.Button.BackgroundColor3 = isSelected and Theme.AccentDark or Theme.BgCard
-            tData.Button.TextColor3 = isSelected and Color3.new(1, 1, 1) or Theme.TextMuted
+            tData.Button.BackgroundColor3 = isSelected and Theme.BgInput or Theme.BgCard
+            tData.Button.TextColor3 = isSelected and Theme.TextPrimary or Theme.TextMuted
+            tData.Indicator.Visible = isSelected
         end
     end
 
@@ -264,16 +294,24 @@ local function openBasicHub()
             return tabs[name].Page
         end
 
-        local btn = Instance.new("TextButton", sidebar)
+        local btn = Instance.new("TextButton", sideBtnHolder)
         btn.Size = UDim2.new(1, 0, 0, 28)
         btn.BackgroundColor3 = Theme.BgCard
-        btn.Text = string.format(" %s  %s", icon or "•", name)
+        btn.Text = string.format("   %s  %s", icon or "•", name)
         btn.TextColor3 = Theme.TextMuted
         btn.TextXAlignment = Enum.TextXAlignment.Left
         btn.Font = Enum.Font.GothamBold
         btn.TextSize = 10
         btn.LayoutOrder = order or 10
         Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+        local indicator = Instance.new("Frame", btn)
+        indicator.Position = UDim2.new(0, 0, 0.18, 0)
+        indicator.Size = UDim2.new(0, 3, 0.64, 0)
+        indicator.BackgroundColor3 = Theme.Accent
+        indicator.BorderSizePixel = 0
+        indicator.Visible = false
+        Instance.new("UICorner", indicator).CornerRadius = UDim.new(1, 0)
 
         local page = Instance.new("ScrollingFrame", contentHolder)
         page.Size = UDim2.new(1, 0, 1, 0)
@@ -292,7 +330,7 @@ local function openBasicHub()
         pad.PaddingRight = UDim.new(0, 4)
         pad.PaddingBottom = UDim.new(0, 6)
 
-        tabs[name] = { Button = btn, Page = page }
+        tabs[name] = { Button = btn, Page = page, Indicator = indicator }
         if isModuleTab then
             table.insert(moduleTabs, name)
         end
@@ -327,7 +365,7 @@ local function openBasicHub()
         Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
         local st = Instance.new("UIStroke", card)
         st.Color = borderColor or Theme.Border
-        st.Thickness = 0.8
+        st.Thickness = 0.9
 
         local lbl = Instance.new("TextLabel", card)
         lbl.Position = UDim2.new(0, 10, 0, 3)
@@ -337,15 +375,15 @@ local function openBasicHub()
         lbl.TextColor3 = textColor or Theme.TextMuted
         lbl.TextXAlignment = Enum.TextXAlignment.Left
         lbl.TextWrapped = true
-        lbl.Font = Enum.Font.Gotham
-        lbl.TextSize = 8.9
+        lbl.Font = Enum.Font.GothamMedium
+        lbl.TextSize = 9.2
         return card, lbl
     end
 
     local function AddToggle(page, title, desc, default, callback)
         local state = (default == true)
         local card = Instance.new("Frame", page)
-        card.Size = UDim2.new(1, 0, 0, 38)
+        card.Size = UDim2.new(1, 0, 0, 40)
         card.BackgroundColor3 = Theme.BgCard
         card.BorderSizePixel = 0
         Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
@@ -354,8 +392,8 @@ local function openBasicHub()
         st.Thickness = 0.8
 
         local tLbl = Instance.new("TextLabel", card)
-        tLbl.Position = UDim2.new(0, 10, 0, 5)
-        tLbl.Size = UDim2.new(1, -64, 0, 14)
+        tLbl.Position = UDim2.new(0, 10, 0, 6)
+        tLbl.Size = UDim2.new(1, -60, 0, 14)
         tLbl.BackgroundTransparency = 1
         tLbl.Text = title
         tLbl.TextColor3 = Theme.TextPrimary
@@ -364,8 +402,8 @@ local function openBasicHub()
         tLbl.TextSize = 10.5
 
         local dLbl = Instance.new("TextLabel", card)
-        dLbl.Position = UDim2.new(0, 10, 0, 20)
-        dLbl.Size = UDim2.new(1, -64, 0, 13)
+        dLbl.Position = UDim2.new(0, 10, 0, 21)
+        dLbl.Size = UDim2.new(1, -60, 0, 13)
         dLbl.BackgroundTransparency = 1
         dLbl.Text = desc or ""
         dLbl.TextColor3 = Theme.TextMuted
@@ -374,27 +412,30 @@ local function openBasicHub()
         dLbl.Font = Enum.Font.Gotham
         dLbl.TextSize = 8.8
 
-        local pill = Instance.new("TextButton", card)
-        pill.Position = UDim2.new(1, -48, 0.5, -10)
-        pill.Size = UDim2.new(0, 38, 0, 20)
-        pill.BackgroundColor3 = state and Theme.Accent or Theme.BgInput
-        pill.Text = state and "ON" or "OFF"
-        pill.TextColor3 = state and Color3.fromRGB(10, 14, 20) or Theme.TextMuted
-        pill.Font = Enum.Font.GothamBlack
-        pill.TextSize = 9
-        Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+        local switchTrack = Instance.new("TextButton", card)
+        switchTrack.Position = UDim2.new(1, -46, 0.5, -9)
+        switchTrack.Size = UDim2.new(0, 36, 0, 18)
+        switchTrack.BackgroundColor3 = state and Theme.Accent or Theme.BgInput
+        switchTrack.Text = ""
+        Instance.new("UICorner", switchTrack).CornerRadius = UDim.new(1, 0)
+
+        local knob = Instance.new("Frame", switchTrack)
+        knob.Size = UDim2.new(0, 14, 0, 14)
+        knob.Position = state and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
+        knob.BackgroundColor3 = Color3.new(1, 1, 1)
+        knob.BorderSizePixel = 0
+        Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
 
         local function setState(newVal, silent)
             state = (newVal == true)
-            pill.BackgroundColor3 = state and Theme.Accent or Theme.BgInput
-            pill.Text = state and "ON" or "OFF"
-            pill.TextColor3 = state and Color3.fromRGB(10, 14, 20) or Theme.TextMuted
+            switchTrack.BackgroundColor3 = state and Theme.Accent or Theme.BgInput
+            knob.Position = state and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
             if not silent and callback then
                 task.spawn(callback, state)
             end
         end
 
-        pill.MouseButton1Click:Connect(function()
+        switchTrack.MouseButton1Click:Connect(function()
             setState(not state, false)
         end)
 
@@ -436,8 +477,8 @@ local function openBasicHub()
         vLbl.TextSize = 10
 
         local track = Instance.new("Frame", card)
-        track.Position = UDim2.new(0, 10, 0, 26)
-        track.Size = UDim2.new(1, -20, 0, 8)
+        track.Position = UDim2.new(0, 10, 0, 27)
+        track.Size = UDim2.new(1, -20, 0, 6)
         track.BackgroundColor3 = Theme.BgInput
         track.BorderSizePixel = 0
         Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
@@ -448,6 +489,13 @@ local function openBasicHub()
         fill.BackgroundColor3 = Theme.Accent
         fill.BorderSizePixel = 0
         Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+        local thumb = Instance.new("Frame", fill)
+        thumb.Position = UDim2.new(1, -5, 0.5, -5)
+        thumb.Size = UDim2.new(0, 10, 0, 10)
+        thumb.BackgroundColor3 = Color3.new(1, 1, 1)
+        thumb.BorderSizePixel = 0
+        Instance.new("UICorner", thumb).CornerRadius = UDim.new(1, 0)
 
         local dragging = false
         local function updateFromX(absX)
@@ -530,12 +578,15 @@ local function openBasicHub()
     end
 
     -- ======================================================
-    -- TAB BASIC 1: PLAYER (MODE BASIC AWAL)
+    -- TAB 1: PLAYER (MODE BASIC AWAL)
     -- ======================================================
-    local playerPage = createTabInternal("Player", "⚡", 1, false)
+    local playerPage = createTabInternal("Player", "👤", 1, false)
     local basicPlayerElements = {}
     local basicSpeedEnabled = false
     local basicWalkSpeed = 24
+    local basicFlyEnabled = false
+    local basicFlySpeed = 48
+    local basicFlyConn = nil
     local basicInfJump = false
     local basicNoclip = false
     local customFlyToggleFn = nil
@@ -545,47 +596,106 @@ local function openBasicHub()
         return inst
     end
 
+    local function stopBasicFly()
+        basicFlyEnabled = false
+        if basicFlyConn then basicFlyConn:Disconnect(); basicFlyConn = nil end
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.PlatformStand = false end
+    end
+
+    local function startBasicFly()
+        stopBasicFly()
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not root or not hum then return end
+        basicFlyEnabled = true
+        hum.PlatformStand = true
+        basicFlyConn = RunService.RenderStepped:Connect(function(dt)
+            if not basicFlyEnabled or not root or not root.Parent then stopBasicFly(); return end
+            local cam = workspace.CurrentCamera
+            if not cam then return end
+            local dir = Vector3.zero
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+                dir -= Vector3.new(0, 1, 0)
+            end
+            if dir.Magnitude > 0 then
+                root.CFrame += dir.Unit * basicFlySpeed * dt
+            end
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+
+    local function buildBasicPlayerUI()
+        for _, inst in ipairs(basicPlayerElements) do
+            if inst and inst.Parent then inst:Destroy() end
+        end
+        table.clear(basicPlayerElements)
+
+        local bannerCard = AddInfoBanner(playerPage, "Mode Basic Aktif • Buka tab Info -> Menu Game untuk memilih game.", Theme.AccentDark, Theme.Accent)
+        registerBasicElement(bannerCard)
+
+        registerBasicElement(AddSectionHeader(playerPage, "Fitur Basic • Gerak Dasar"))
+
+        local _, speedCard = AddToggle(playerPage, "Basic WalkSpeed", "Kecepatan jalan standar (Mode Basic)", false, function(s)
+            basicSpeedEnabled = s
+            local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+            if hum then hum.WalkSpeed = s and basicWalkSpeed or 16 end
+        end)
+        registerBasicElement(speedCard)
+
+        registerBasicElement(AddSlider(playerPage, "Basic Speed Value", 16, 60, 24, "WS", function(v)
+            basicWalkSpeed = v
+            if basicSpeedEnabled then
+                local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+                if hum then hum.WalkSpeed = basicWalkSpeed end
+            end
+        end))
+
+        local _, flyCard = AddToggle(playerPage, "Basic Fly [F]", "Terbang dasar mode universal", false, function(s)
+            if s then startBasicFly() else stopBasicFly() end
+        end)
+        registerBasicElement(flyCard)
+
+        registerBasicElement(AddSlider(playerPage, "Basic Fly Speed", 16, 120, 48, "SPD", function(v)
+            basicFlySpeed = v
+        end))
+
+        local _, jumpCard = AddToggle(playerPage, "Basic Infinite Jump", "Lompat bebas di udara", false, function(s)
+            basicInfJump = s
+        end)
+        registerBasicElement(jumpCard)
+
+        local _, noclipCard = AddToggle(playerPage, "Basic Noclip", "Tembus tembok sederhana", false, function(s)
+            basicNoclip = s
+            if not s and player.Character then
+                for _, p in ipairs(player.Character:GetDescendants()) do
+                    if p:IsA("BasePart") then p.CanCollide = true end
+                end
+            end
+        end)
+        registerBasicElement(noclipCard)
+    end
+
     local function clearBasicPlayerElements()
         basicSpeedEnabled = false
         basicInfJump = false
         basicNoclip = false
+        stopBasicFly()
         for _, inst in ipairs(basicPlayerElements) do
             if inst and inst.Parent then inst:Destroy() end
         end
         table.clear(basicPlayerElements)
     end
 
-    registerBasicElement(AddSectionHeader(playerPage, "Fitur Basic • Gerak Dasar"))
-
-    local _, speedCard = AddToggle(playerPage, "Basic WalkSpeed", "Kecepatan jalan standar (Mode Basic)", false, function(s)
-        basicSpeedEnabled = s
-        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        if hum then hum.WalkSpeed = s and basicWalkSpeed or 16 end
-    end)
-    registerBasicElement(speedCard)
-
-    registerBasicElement(AddSlider(playerPage, "Basic Speed Value", 16, 60, 24, "WS", function(v)
-        basicWalkSpeed = v
-        if basicSpeedEnabled then
-            local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-            if hum then hum.WalkSpeed = basicWalkSpeed end
-        end
-    end))
-
-    local _, jumpCard = AddToggle(playerPage, "Basic Infinite Jump", "Lompat bebas di udara", false, function(s)
-        basicInfJump = s
-    end)
-    registerBasicElement(jumpCard)
-
-    local _, noclipCard = AddToggle(playerPage, "Basic Noclip", "Tembus tembok sederhana", false, function(s)
-        basicNoclip = s
-        if not s and player.Character then
-            for _, p in ipairs(player.Character:GetDescendants()) do
-                if p:IsA("BasePart") then p.CanCollide = true end
-            end
-        end
-    end)
-    registerBasicElement(noclipCard)
+    buildBasicPlayerUI()
 
     trackGlobalConn(UserInputService.JumpRequest:Connect(function()
         if basicInfJump and player.Character then
@@ -604,13 +714,19 @@ local function openBasicHub()
 
     trackGlobalConn(UserInputService.InputBegan:Connect(function(input, gp)
         if gp then return end
-        if input.KeyCode == Enum.KeyCode.F and type(customFlyToggleFn) == "function" then
-            customFlyToggleFn()
+        if input.KeyCode == Enum.KeyCode.RightShift then
+            mainFrame.Visible = not mainFrame.Visible
+        elseif input.KeyCode == Enum.KeyCode.F then
+            if type(customFlyToggleFn) == "function" then
+                customFlyToggleFn()
+            elseif #basicPlayerElements > 0 then
+                if basicFlyEnabled then stopBasicFly() else startBasicFly() end
+            end
         end
     end))
 
     -- ======================================================
-    -- PEMUAT MODUL GAME (HANYA DIPANGGIL SAAT TOMBOL OK DIKLIK)
+    -- PEMUAT MODUL GAME (HANYA BERJALAN SAAT TOMBOL OK DIKLIK)
     -- ======================================================
     local function unloadCurrentGameModule()
         for _, fn in ipairs(moduleCleanups) do
@@ -645,14 +761,14 @@ local function openBasicHub()
             statusCallback("Mengunduh skrip " .. gameEntry.Name .. "...", Theme.Warning)
         end
 
-        local url = REPO_BASE_URL .. gameEntry.File
+        local url = REPO_BASE_URL .. gameEntry.File .. "?t=" .. tostring(os.time())
         local okFetch, sourceCode = pcall(function()
             return game:HttpGet(url, true)
         end)
 
         if not okFetch or type(sourceCode) ~= "string" or #sourceCode < 20 then
             if statusCallback then
-                statusCallback("Gagal memuat skrip dari GitHub! Periksa koneksi.", Theme.Danger)
+                statusCallback("Gagal memuat skrip dari GitHub! Cek koneksi.", Theme.Danger)
             end
             return
         end
@@ -721,23 +837,50 @@ local function openBasicHub()
             return
         end
 
-        titleLbl.Text = "PAPMA KEUH  •  " .. gameEntry.Name:upper()
+        modeBadgeLbl.Text = gameEntry.Name:upper()
+        modeBadgeLbl.TextColor3 = Theme.Success
+        modeBadgeStroke.Color = Theme.Success
 
         if statusCallback then
             statusCallback("Aktif: " .. gameEntry.Name .. " • Masuk otomatis!", Theme.Success)
         end
 
-        -- Otomatis pindah ke halaman skrip game yang dituju
         selectTab("Player")
     end
 
     -- ======================================================
-    -- TAB BASIC 2: INFO + MENU GAME (SEARCH OTOMATIS A-Z & OK)
+    -- TAB SETTINGS (ORDER 90)
+    -- ======================================================
+    local settingsPage = createTabInternal("Settings", "⚙", 90, false)
+    AddSectionHeader(settingsPage, "Pengaturan Hub")
+    AddActionButton(settingsPage, "Reset Posisi GUI", "Kembalikan jendela ke tengah layar", "CENTER", Theme.AccentDark, function()
+        mainFrame.Position = UDim2.new(0.5, -255, 0.5, -170)
+    end)
+    AddActionButton(settingsPage, "Kembali ke Basic Mode", "Matikan skrip game aktif & pulihkan fitur dasar", "BASIC", Theme.Warning, function()
+        unloadCurrentGameModule()
+        buildBasicPlayerUI()
+        modeBadgeLbl.Text = "BASIC MODE"
+        modeBadgeLbl.TextColor3 = Theme.Accent
+        modeBadgeStroke.Color = Theme.AccentDark
+        selectTab("Player")
+    end)
+    AddActionButton(settingsPage, "Unload & Tutup Hub", "Matikan semua fitur dan hapus GUI dari layar", "UNLOAD", Theme.Danger, function()
+        unloadCurrentGameModule()
+        clearBasicPlayerElements()
+        for _, conn in ipairs(globalConnections) do
+            if conn and conn.Connected then pcall(function() conn:Disconnect() end) end
+        end
+        table.clear(globalConnections)
+        if screenGui and screenGui.Parent then screenGui:Destroy() end
+    end)
+
+    -- ======================================================
+    -- TAB INFO + MENU GAME (SEARCH OTOMATIS A-Z + TOMBOL OK)
     -- ======================================================
     local infoPage = createTabInternal("Info", "ℹ", 99, false)
 
     AddSectionHeader(infoPage, "Informasi Hub")
-    AddInfoBanner(infoPage, "Mode Basic Aktif (Auto-Detect Game Dimatikan). Pilih game melalui Menu Game di bawah lalu tekan OK.", Theme.AccentDark, Theme.TextPrimary)
+    AddInfoBanner(infoPage, "Autentikasi berhasil. Auto-detect game dinonaktifkan agar Anda bebas memilih game secara manual.", Theme.AccentDark, Theme.TextPrimary)
 
     AddSectionHeader(infoPage, "Menu Game (Pencarian A - Z)")
 
@@ -764,7 +907,7 @@ local function openBasicHub()
     gmStatusLbl.Position = UDim2.new(0, 10, 0, 21)
     gmStatusLbl.Size = UDim2.new(1, -20, 0, 13)
     gmStatusLbl.BackgroundTransparency = 1
-    gmStatusLbl.Text = "Ketik nama game untuk menampilkan daftar A-Z..."
+    gmStatusLbl.Text = "Ketik nama game untuk memunculkan daftar A-Z..."
     gmStatusLbl.TextColor3 = Theme.TextMuted
     gmStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
     gmStatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
@@ -775,7 +918,7 @@ local function openBasicHub()
     gameSearchBox.Position = UDim2.new(0, 10, 0, 36)
     gameSearchBox.Size = UDim2.new(1, -20, 0, 20)
     gameSearchBox.BackgroundColor3 = Theme.BgInput
-    gameSearchBox.PlaceholderText = "Cari game (contoh: Violence)..."
+    gameSearchBox.PlaceholderText = "Ketik nama game (contoh: Violence)..."
     gameSearchBox.Text = ""
     gameSearchBox.TextColor3 = Theme.TextPrimary
     gameSearchBox.PlaceholderColor3 = Theme.TextMuted
@@ -876,11 +1019,11 @@ local function openBasicHub()
             rowBtn.MouseButton1Click:Connect(function()
                 selectedGameEntry = entry
                 gmStatusLbl.TextColor3 = Theme.Accent
-                gmStatusLbl.Text = "Dipilih: " .. entry.Name .. " • Klik OK di samping"
+                gmStatusLbl.Text = "Terpilih: " .. entry.Name .. " • Klik OK untuk masuk"
                 renderGameSearchList()
             end)
 
-            -- Tombol OK muncul otomatis di samping game yang dipilih
+            -- Tombol OK muncul di samping game yang telah dipilih
             if isSelected then
                 local okBtn = Instance.new("TextButton", row)
                 okBtn.Position = UDim2.new(1, -54, 0.5, -11)
@@ -906,6 +1049,7 @@ local function openBasicHub()
 
     closeBtn.MouseButton1Click:Connect(function()
         unloadCurrentGameModule()
+        clearBasicPlayerElements()
         for _, conn in ipairs(globalConnections) do
             if conn and conn.Connected then pcall(function() conn:Disconnect() end) end
         end
@@ -913,12 +1057,12 @@ local function openBasicHub()
         if screenGui and screenGui.Parent then screenGui:Destroy() end
     end)
 
-    -- Awal masuk tetap pada Tab Player Basic (tanpa deteksi game otomatis)
+    -- Awal masuk tetap pada Tab Player (Basic Mode)
     selectTab("Player")
 end
 
 -- ======================================================
--- TAHAP 1: GERBANG PASSWORD SEBELUM MASUK BASIC HUB
+-- FASE 1: GERBANG PASSWORD SEBELUM MASUK BASIC HUB
 -- ======================================================
 local function showPasswordGate()
     local gateGui = Instance.new("ScreenGui")
@@ -946,13 +1090,13 @@ local function showPasswordGate()
     gateTop.BackgroundColor3 = Theme.BgSidebar
     gateTop.BorderSizePixel = 0
     Instance.new("UICorner", gateTop).CornerRadius = UDim.new(0, 10)
-    attachDraggable(gateTop, gateFrame)
+    makeDraggable(gateTop, gateFrame)
 
     local gateTitle = Instance.new("TextLabel", gateTop)
     gateTitle.Position = UDim2.new(0, 12, 0, 0)
     gateTitle.Size = UDim2.new(1, -44, 1, 0)
     gateTitle.BackgroundTransparency = 1
-    gateTitle.Text = "PAPMA KEUH  •  PASSWORD"
+    gateTitle.Text = "⚡ PAPMA KEUH  •  PASSWORD"
     gateTitle.TextColor3 = Theme.Accent
     gateTitle.TextXAlignment = Enum.TextXAlignment.Left
     gateTitle.Font = Enum.Font.GothamBlack
@@ -962,7 +1106,7 @@ local function showPasswordGate()
     gateCloseBtn.Position = UDim2.new(1, -28, 0.5, -10)
     gateCloseBtn.Size = UDim2.new(0, 20, 0, 20)
     gateCloseBtn.BackgroundColor3 = Theme.Danger
-    gateCloseBtn.Text = "✕"
+    gateCloseBtn.Text = "X"
     gateCloseBtn.TextColor3 = Color3.new(1, 1, 1)
     gateCloseBtn.Font = Enum.Font.GothamBold
     gateCloseBtn.TextSize = 9.5
@@ -1028,7 +1172,7 @@ local function showPasswordGate()
             passStroke.Color = Theme.Success
             task.delay(0.25, function()
                 if gateGui and gateGui.Parent then gateGui:Destroy() end
-                openBasicHub()
+                launchBasicHub()
             end)
         else
             feedbackLbl.TextColor3 = Theme.Danger
@@ -1043,5 +1187,4 @@ local function showPasswordGate()
     end)
 end
 
--- Jalankan Gerbang Password Terlebih Dahulu
 showPasswordGate()
