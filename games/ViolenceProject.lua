@@ -125,18 +125,8 @@ return function(ctx)
     local parryRadiusStuds = 15
     local parryAutoEquipDagger = false
     local parryProximityTrigger = true
-    local parryAntiVoidGuard = true
     local parryStatusLbl = nil
 
-    local PARRY_KEY_MODES = {
-        { Label = "AUTO (E/Q/LMB)", KeyCode = nil, Vk = nil },
-        { Label = "KEY [E]", KeyCode = Enum.KeyCode.E, Vk = 0x45 },
-        { Label = "KEY [Q]", KeyCode = Enum.KeyCode.Q, Vk = 0x51 },
-        { Label = "KEY [F]", KeyCode = Enum.KeyCode.F, Vk = 0x46 },
-        { Label = "KEY [R]", KeyCode = Enum.KeyCode.R, Vk = 0x52 },
-        { Label = "KLIK KIRI", KeyCode = "LMB", Vk = nil },
-    }
-    local parryKeyModeIndex = 1
     local lastParryExecTime = 0
     local parryFlashUntil = 0
     local floorGuardUntil = 0
@@ -215,8 +205,9 @@ return function(ctx)
         end
     end
 
+    -- Perlindungan Anti-Void Wajib saat Auto Parry aktif
     local function enforceAntiVoidFloor(char, root, hum)
-        if not parryAntiVoidGuard or not char or not root or not hum then return end
+        if not autoParryEnabled or not char or not root or not hum then return end
         local filterList = { char }
         if parryRingFolder then table.insert(filterList, parryRingFolder) end
         floorRayParams.FilterDescendantsInstances = filterList
@@ -291,16 +282,10 @@ return function(ctx)
             end
         end
 
-        local modeCfg = PARRY_KEY_MODES[parryKeyModeIndex] or PARRY_KEY_MODES[1]
-        if modeCfg.KeyCode == nil then
-            sendUniversalKey(Enum.KeyCode.E, 0x45)
-            sendUniversalKey(Enum.KeyCode.Q, 0x51)
-            sendUniversalClick()
-        elseif modeCfg.KeyCode == "LMB" then
-            sendUniversalClick()
-        else
-            sendUniversalKey(modeCfg.KeyCode, modeCfg.Vk)
-        end
+        -- Trigger input universal mengikuti pengaturan bawaan game pemain
+        sendUniversalKey(Enum.KeyCode.E, 0x45)
+        sendUniversalKey(Enum.KeyCode.Q, 0x51)
+        sendUniversalClick()
 
         if parryStatusLbl then
             parryStatusLbl.Text = string.format("Status: ✓ PARRY INSTAN! (%s • %s)", attackerName, triggerSource)
@@ -384,7 +369,7 @@ return function(ctx)
     end))
 
     ctx.TrackConnection(RunService.Heartbeat:Connect(function()
-        if not autoParryEnabled or not parryAntiVoidGuard then return end
+        if not autoParryEnabled then return end
         local char = player.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -401,7 +386,7 @@ return function(ctx)
         if not char or not root or not hum or hum.Health <= 0 then destroyParryRing(); return end
 
         local now = tick()
-        if parryAntiVoidGuard and now <= floorGuardUntil then enforceAntiVoidFloor(char, root, hum) end
+        if now <= floorGuardUntil then enforceAntiVoidFloor(char, root, hum) end
 
         local myPos = root.Position
         local killerInsideRadius = false
@@ -446,7 +431,7 @@ return function(ctx)
     end))
 
     ctx.AddSectionHeader(ctx.PlayerPage, "Auto Parry Dagger • Zero-Delay Lock")
-    ctx.AddToggle(ctx.PlayerPage, "Aktifkan Auto Parry Dagger", "Deteksi Killer instan 0ms (mengabaikan rekan Survivor)", false, function(state)
+    ctx.AddToggle(ctx.PlayerPage, "Aktifkan Auto Parry Dagger", "Deteksi Killer instan 0ms & proteksi anti-void otomatis", false, function(state)
         autoParryEnabled = state
         table.clear(roleCache)
         lastSafeGroundPos = nil
@@ -455,12 +440,11 @@ return function(ctx)
             parryStatusLbl.Text = state and string.format("Status: Siaga (Radius %d studs) • Target: Killer Only", parryRadiusStuds) or "Status: Non-aktif"
         end
     end)
-    ctx.AddToggle(ctx.PlayerPage, "Anti-Void Floor Guard", "Cegah karakter jatuh/tembus ke bawah tanah saat dash parry", true, function(s) parryAntiVoidGuard = s end)
     ctx.AddToggle(ctx.PlayerPage, "Tampilkan Radius Lingkaran", "Cincin indikator jarak parry di sekitar kaki karakter", true, function(s)
         parryShowRadiusRing = s
         if not s then destroyParryRing() end
     end)
-    ctx.AddToggle(ctx.PlayerPage, "Trigger Jarak Dekat Killer (≤8.5s)", "Parry otomatis saat Killer menghadap & menempel dekat", true, function(s) parryProximityTrigger = s end)
+    ctx.AddToggle(ctx.PlayerPage, "Trigger Jarak Dekat Killer", "Parry otomatis saat Killer menghadap & menempel dekat", true, function(s) parryProximityTrigger = s end)
     ctx.AddSlider(ctx.PlayerPage, "Jangkauan Radius Parry", 6, 30, 15, "STUDS", function(val)
         parryRadiusStuds = val
         if autoParryEnabled and parryStatusLbl and tick() > parryFlashUntil then
@@ -468,14 +452,6 @@ return function(ctx)
         end
     end)
 
-    local _, modeSub = ctx.AddActionButton(ctx.PlayerPage, "Tombol Input Parry", "Mode saat ini: AUTO (E/Q/LMB)", "GANTI", ctx.Theme.AccentDark, function()
-        parryKeyModeIndex = (parryKeyModeIndex % #PARRY_KEY_MODES) + 1
-        local cfg = PARRY_KEY_MODES[parryKeyModeIndex]
-        if modeSub then modeSub.Text = "Mode saat ini: " .. cfg.Label end
-    end)
-    ctx.AddActionButton(ctx.PlayerPage, "Uji Eksekusi Parry Sekarang", "Tes langsung aktivasi Dagger & Anti-Void Guard", "TEST PARRY", ctx.Theme.Success, function()
-        executeAutoParryDagger("ManualTest", "TestBtn")
-    end)
     local _, pSub = ctx.AddInfoBanner(ctx.PlayerPage, "Status: Non-aktif • Hanya merespons Killer di dalam lingkaran.", ctx.Theme.AccentDark, ctx.Theme.TextMuted)
     parryStatusLbl = pSub
 
