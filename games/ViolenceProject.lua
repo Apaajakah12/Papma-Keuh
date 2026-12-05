@@ -125,23 +125,19 @@ return function(ctx)
     ctx.TrackConnection(Players.PlayerAdded:Connect(bindRoleInvalidators))
 
     -- ======================================================
-    -- KATEGORI 1: PLAYER (ADAPTIVE ANTI-LOCK RUN, FLY, TP, JUMP, NOCLIP)
+    -- KATEGORI 1: PLAYER (AUTO TAP-PULSE RUN, FLY, TP, JUMP, NOCLIP)
     -- ======================================================
     local vpSpeedEnabled = false
-    local vpWalkSpeed = 23
-    local vpAdaptiveCeiling = 23
-    local vpCurrentTargetSpeed = 23
+    local vpWalkSpeed = 28
+    local vpCurrentTargetSpeed = 28
     local vpDefaultWalkSpeed = 16
     local speedLockConn = nil
 
-    -- State untuk Adaptive Anti-Lock & Micro-Cadence Engine
-    local sampleStartPos = nil
-    local sampleStartTime = 0
-    local unlockRecoveryUntil = 0
-    local continuousMoveTime = 0
-    local idleAccumTime = 0
-    local UNLOCK_RECOVERY_SPEED = 15.0 -- Di bawah 16 WS agar server langsung melepas kunci posisi
-    local GLIDE_SYNC_SPEED = 16.0      -- Fase sinkronisasi halus tanpa menghentikan langkah
+    -- State untuk Auto Tap-Pulse & Zero-Velocity Server Commit Engine
+    local holdMoveDuration = 0
+    local checkWindowStartPos = nil
+    local checkWindowStartTime = 0
+    local hardCommitPauseUntil = 0
 
     local vpFlyEnabled = false
     local vpFlySpeed = 48
@@ -162,19 +158,17 @@ return function(ctx)
     local vpRayParams = RaycastParams.new()
     vpRayParams.FilterType = Enum.RaycastFilterType.Exclude
 
-    local function resetSpeedController(currentPos)
-        sampleStartPos = currentPos
-        sampleStartTime = tick()
-        unlockRecoveryUntil = 0
-        continuousMoveTime = 0
-        idleAccumTime = 0
-        vpAdaptiveCeiling = vpWalkSpeed
+    local function resetRunController(curPos)
+        holdMoveDuration = 0
+        checkWindowStartPos = curPos
+        checkWindowStartTime = tick()
+        hardCommitPauseUntil = 0
         vpCurrentTargetSpeed = vpWalkSpeed
     end
 
     local function bindWalkSpeedGuard(char)
         if speedLockConn then speedLockConn:Disconnect(); speedLockConn = nil end
-        resetSpeedController(nil)
+        resetRunController(nil)
         if not char then return end
         local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5)
         if not hum then return end
@@ -196,7 +190,7 @@ return function(ctx)
     end
 
     local function restoreDefaultWalkSpeed()
-        resetSpeedController(nil)
+        resetRunController(nil)
         local char = player.Character
         if char then
             local hum = char:FindFirstChildOfClass("Humanoid")
@@ -209,7 +203,7 @@ return function(ctx)
         vpFlyEnabled = false
         vpIsPulsingGround = false
         vpFlyPos = nil
-        resetSpeedController(nil)
+        resetRunController(nil)
         if vpFlyRenderConn then vpFlyRenderConn:Disconnect(); vpFlyRenderConn = nil end
         if vpFlySteppedConn then vpFlySteppedConn:Disconnect(); vpFlySteppedConn = nil end
         if vpFlyHeartbeatConn then vpFlyHeartbeatConn:Disconnect(); vpFlyHeartbeatConn = nil end
@@ -365,28 +359,29 @@ return function(ctx)
         bindWalkSpeedGuard(newChar)
     end))
 
-    -- 1.1 Adaptive Anti-Lock Run Engine (Anti Lari di Tempat Saat Pendam/Tahan)
+    -- 1.1 Auto Tap-Pulse & Zero-Velocity Server Commit Run Engine
     ctx.AddSectionHeader(ctx.PlayerPage, "Kecepatan & Gerak")
     ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
         if not vpSpeedEnabled or vpFlyEnabled then
-            sampleStartPos = nil
+            checkWindowStartPos = nil
+            holdMoveDuration = 0
             return
         end
 
         local char = player.Character
-        if not char then sampleStartPos = nil; return end
+        if not char then checkWindowStartPos = nil; return end
         local hum = char:FindFirstChildOfClass("Humanoid")
         local root = char:FindFirstChild("HumanoidRootPart")
         if not hum or not root or hum.Health <= 0 or hum.SeatPart ~= nil then
-            sampleStartPos = nil
+            checkWindowStartPos = nil
             return
         end
 
         local state = hum:GetState()
         if state == Enum.HumanoidStateType.Climbing or state == Enum.HumanoidStateType.Swimming or state == Enum.HumanoidStateType.Seated or state == Enum.HumanoidStateType.Dead then
-            sampleStartPos = root.Position
-            sampleStartTime = tick()
-            continuousMoveTime = 0
+            checkWindowStartPos = root.Position
+            checkWindowStartTime = tick()
+            holdMoveDuration = 0
             return
         end
 
@@ -395,65 +390,61 @@ return function(ctx)
         local curPos = root.Position
         local moveDir = hum.MoveDirection
 
-        -- Fase 1: Pemain berhenti menekan gerak -> reset jendela & pulihkan batas kalibrasi perlahan
+        -- Saat tombol dilepas (tap-tap manual / diam), reset siklus agar ketukan berikutnya langsung burst 0ms
         if moveDir.Magnitude <= 0.08 then
-            sampleStartPos = curPos
-            sampleStartTime = now
-            continuousMoveTime = 0
-            idleAccumTime += stepDt
-            if idleAccumTime >= 1.5 and vpAdaptiveCeiling < vpWalkSpeed then
-                vpAdaptiveCeiling = math.min(vpWalkSpeed, vpAdaptiveCeiling + (stepDt * 3.0))
-            end
-            vpCurrentTargetSpeed = (now < unlockRecoveryUntil) and UNLOCK_RECOVERY_SPEED or vpAdaptiveCeiling
+            holdMoveDuration = 0
+            checkWindowStartPos = curPos
+            checkWindowStartTime = now
+            vpCurrentTargetSpeed = (now < hardCommitPauseUntil) and 0 or vpWalkSpeed
             if math.abs(hum.WalkSpeed - vpCurrentTargetSpeed) > 0.05 then
                 hum.WalkSpeed = vpCurrentTargetSpeed
             end
             return
         end
 
-        idleAccumTime = 0
-        continuousMoveTime += stepDt
-
-        -- Fase 2: Detektor Penguncian Posisi Server (Closed-Loop Stall Guard)
-        if not sampleStartPos then
-            sampleStartPos = curPos
-            sampleStartTime = now
+        -- Detektor Kunci Posisi Server (Jika jarak nyata < 0.85 studs dalam 0.16s saat menahan tombol)
+        if not checkWindowStartPos then
+            checkWindowStartPos = curPos
+            checkWindowStartTime = now
         else
-            local elapsed = now - sampleStartTime
-            if elapsed >= 0.20 then
-                local flatDelta = Vector3.new(curPos.X - sampleStartPos.X, 0, curPos.Z - sampleStartPos.Z)
-                local actualSpeed = flatDelta.Magnitude / elapsed
-
-                -- Jika input gerak aktif namun posisi nyata tertahan server (< 6.0 studs/s),
-                -- turunkan kecepatan ke 15.0 WS (< 16 WS) agar server segera melepas kunci posisi
-                if actualSpeed < 6.0 and now >= unlockRecoveryUntil then
-                    unlockRecoveryUntil = now + 0.75
-                    vpAdaptiveCeiling = math.max(18.5, vpAdaptiveCeiling - 2.0)
-                    continuousMoveTime = 0
+            local elapsed = now - checkWindowStartTime
+            if elapsed >= 0.16 then
+                local flatDist = Vector3.new(curPos.X - checkWindowStartPos.X, 0, curPos.Z - checkWindowStartPos.Z).Magnitude
+                if flatDist < 0.85 and now >= hardCommitPauseUntil then
+                    -- Jeda 0.18s dengan WalkSpeed = 0 agar server langsung meng-commit koordinat & melepas kunci posisi
+                    hardCommitPauseUntil = now + 0.18
+                    holdMoveDuration = 0
                 end
-
-                sampleStartPos = curPos
-                sampleStartTime = now
+                checkWindowStartPos = curPos
+                checkWindowStartTime = now
             end
         end
 
-        -- Fase 3: Penentuan Kecepatan Efektif (Pemulihan / Micro-Cadence / Stabil)
-        if now < unlockRecoveryUntil then
-            vpCurrentTargetSpeed = UNLOCK_RECOVERY_SPEED
-        else
-            local activeCap = math.min(vpWalkSpeed, vpAdaptiveCeiling)
-            if activeCap > 19.5 then
-                -- Micro-Cadence otomatis saat tombol ditahan (0.22s stride kencang + 0.08s glide 16 WS)
-                -- Menjaga rata-rata paket jaringan di bawah batas kunci server tanpa menghentikan langkah
-                local cyclePos = continuousMoveTime % 0.30
-                if cyclePos > 0.22 then
-                    vpCurrentTargetSpeed = GLIDE_SYNC_SPEED
-                else
-                    vpCurrentTargetSpeed = activeCap
-                end
-            else
-                vpCurrentTargetSpeed = activeCap
+        -- Fase 1: Pemutus Kunci Posisi Aktif (Zero-Velocity Server Commit)
+        if now < hardCommitPauseUntil then
+            vpCurrentTargetSpeed = 0
+            if math.abs(hum.WalkSpeed) > 0.05 then
+                hum.WalkSpeed = 0
             end
+            local vel = root.AssemblyLinearVelocity
+            root.AssemblyLinearVelocity = Vector3.new(0, vel.Y, 0)
+            return
+        end
+
+        -- Fase 2: Auto Tap-Pulse Saat Tombol Ditahan (Pendam)
+        holdMoveDuration += stepDt
+        if vpWalkSpeed > 18 then
+            -- Siklus otomatis: 0.145s burst penuh + 0.085s mikro-commit (meniru tap-tap otomatis)
+            local cycle = holdMoveDuration % 0.23
+            if cycle > 0.145 then
+                vpCurrentTargetSpeed = 0
+                local vel = root.AssemblyLinearVelocity
+                root.AssemblyLinearVelocity = Vector3.new(vel.X * 0.25, vel.Y, vel.Z * 0.25)
+            else
+                vpCurrentTargetSpeed = vpWalkSpeed
+            end
+        else
+            vpCurrentTargetSpeed = vpWalkSpeed
         end
 
         if math.abs(hum.WalkSpeed - vpCurrentTargetSpeed) > 0.05 then
@@ -461,12 +452,12 @@ return function(ctx)
         end
     end))
 
-    ctx.AddToggle(ctx.PlayerPage, "Aktifkan Lari (Speed)", "Lari adaptif anti-kunci server • Aman saat ditahan (pendam) maupun tap", false, function(s)
+    ctx.AddToggle(ctx.PlayerPage, "Aktifkan Lari (Auto Tap-Pulse)", "Kencang saat ditahan (pendam) maupun tap tanpa lari di tempat", false, function(s)
         vpSpeedEnabled = s
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local root = char and char:FindFirstChild("HumanoidRootPart")
-        resetSpeedController(root and root.Position or nil)
+        resetRunController(root and root.Position or nil)
         if s then
             if hum and hum.WalkSpeed > 0 and hum.WalkSpeed <= 20 then
                 vpDefaultWalkSpeed = hum.WalkSpeed
@@ -476,10 +467,9 @@ return function(ctx)
             restoreDefaultWalkSpeed()
         end
     end)
-    ctx.AddSlider(ctx.PlayerPage, "Kecepatan Lari", 16, 36, 23, "WS", function(v)
+    ctx.AddSlider(ctx.PlayerPage, "Kecepatan Lari", 16, 45, 28, "WS", function(v)
         vpWalkSpeed = v
-        vpAdaptiveCeiling = v
-        if tick() >= unlockRecoveryUntil then
+        if tick() >= hardCommitPauseUntil then
             vpCurrentTargetSpeed = v
         end
         if vpSpeedEnabled and not vpFlyEnabled and player.Character then
@@ -693,12 +683,12 @@ return function(ctx)
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
         root.CFrame = destCFrame
-        resetSpeedController(destCFrame.Position)
+        resetRunController(destCFrame.Position)
         if vpFlyEnabled then vpFlyPos = destCFrame.Position end
         showTpFeedback("Berhasil TP ke @" .. vpSelectedTarget.Name, ctx.Theme.Success)
     end)
 
-    -- 1.4 Infinite Jump & Noclip (Tanpa Reset Karakter)
+    -- 1.4 Infinite Jump & Noclip
     ctx.AddSectionHeader(ctx.PlayerPage, "Utilitas Karakter")
     ctx.AddToggle(ctx.PlayerPage, "Infinite Jump", "Lompat tanpa batas di udara", false, function(s) vpInfJumpEnabled = s end)
     ctx.TrackConnection(UserInputService.JumpRequest:Connect(function()
@@ -1206,7 +1196,6 @@ return function(ctx)
 
         killerNormalWalkSpeed = (hum.WalkSpeed >= 16 and hum.WalkSpeed <= 24) and hum.WalkSpeed or 16
         activeWalkSpeedConn = hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
-            -- Jangan bentrok dengan modul Lari di tab Player
             if not killerAntiSlowEnabled or vpSpeedEnabled then return end
             local currentSpd = hum.WalkSpeed
             if currentSpd >= killerNormalWalkSpeed then
