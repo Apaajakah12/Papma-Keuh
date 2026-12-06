@@ -1,11 +1,12 @@
 --[[
     ==========================================================
     PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA
-    1. Password Gate   : Wajib masukkan password (COLLAPS2026)
-    2. Mode Umum       : Tanpa auto-detect PlaceId saat awal masuk
-    3. Compact Bar     : Minimize ringkas (196x36) hanya judul, + dan X
-    4. Konfirmasi X    : Modal konfirmasi YA, TUTUP / BATAL saat klik X
-    5. Menu Game       : Kategori tab Game terpisah (Search A-Z + OK)
+    1. Password Gate : Wajib masukkan password (COLLAPS2026)
+    2. Topbar Center : Judul "PAPMA KEUH" di tengah tanpa simbol petir
+    3. Compact Bar   : Minimize ringkas (196x36) + konfirmasi tutup X
+    4. Kategori Umum : WalkSpeed, Fly [F], Infinite Jump, Noclip
+    5. Kategori Player: Pemain Online + Refresh, Search, Avatar 2 Baris
+    6. Kategori Game : Pencarian A-Z + tombol OK untuk masuk game
     ==========================================================
 ]]
 
@@ -98,7 +99,7 @@ local function makeDraggable(handle, target)
 end
 
 -- ======================================================
--- FASE 2: ANTARMUKA MODE UMUM (TANPA AUTO-DETECT GAME)
+-- FASE 2: ANTARMUKA UTAMA HUB
 -- ======================================================
 local function launchGeneralHub()
     destroyGuiByName(HUB_GUI_NAME)
@@ -165,7 +166,7 @@ local function launchGeneralHub()
     mainStroke.Color = Theme.Border
     mainStroke.Thickness = 1
 
-    -- Topbar Bersih (Hanya Judul, Minimize -, dan Close X)
+    -- Topbar (Judul "PAPMA KEUH" di Tengah, Minimize -, dan Close X)
     local topBar = Instance.new("Frame", mainFrame)
     topBar.Size = UDim2.new(1, 0, 0, 36)
     topBar.BackgroundColor3 = Theme.BgSidebar
@@ -174,14 +175,14 @@ local function launchGeneralHub()
     makeDraggable(topBar, mainFrame)
 
     local brandLbl = Instance.new("TextLabel", topBar)
-    brandLbl.Position = UDim2.new(0, 12, 0, 0)
-    brandLbl.Size = UDim2.new(1, -74, 1, 0)
+    brandLbl.Position = UDim2.new(0, 0, 0, 0)
+    brandLbl.Size = UDim2.new(1, 0, 1, 0)
     brandLbl.BackgroundTransparency = 1
-    brandLbl.Text = "⚡ PAPMA KEUH"
+    brandLbl.Text = "PAPMA KEUH"
     brandLbl.TextColor3 = Theme.TextPrimary
-    brandLbl.TextXAlignment = Enum.TextXAlignment.Left
+    brandLbl.TextXAlignment = Enum.TextXAlignment.Center
     brandLbl.Font = Enum.Font.GothamBlack
-    brandLbl.TextSize = 11.5
+    brandLbl.TextSize = 12
 
     local minBtn = Instance.new("TextButton", topBar)
     minBtn.Position = UDim2.new(1, -56, 0.5, -10)
@@ -209,11 +210,22 @@ local function launchGeneralHub()
     bodyFrame.BackgroundTransparency = 1
 
     local isMinimized = false
-    minBtn.MouseButton1Click:Connect(function()
-        isMinimized = not isMinimized
+    local function setMinimizedState(minimized)
+        isMinimized = minimized
         bodyFrame.Visible = not isMinimized
         mainFrame.Size = isMinimized and MINIMIZED_SIZE or EXPANDED_SIZE
         minBtn.Text = isMinimized and "+" or "-"
+        if isMinimized then
+            brandLbl.Position = UDim2.new(0, 4, 0, 0)
+            brandLbl.Size = UDim2.new(1, -64, 1, 0)
+        else
+            brandLbl.Position = UDim2.new(0, 0, 0, 0)
+            brandLbl.Size = UDim2.new(1, 0, 1, 0)
+        end
+    end
+
+    minBtn.MouseButton1Click:Connect(function()
+        setMinimizedState(not isMinimized)
     end)
 
     -- Sidebar
@@ -565,10 +577,10 @@ local function launchGeneralHub()
     end
 
     -- ======================================================
-    -- TAB 1: PLAYER (MODE UMUM)
+    -- TAB 1: UMUM (SEMUA FITUR GERAK UNIVERSAL)
     -- ======================================================
-    local playerPage = createTabInternal("Player", "👤", 1, false)
-    local generalPlayerElements = {}
+    local umumPage = createTabInternal("Umum", "🌐", 1, false)
+    local generalElements = {}
     local generalSpeedEnabled = false
     local generalWalkSpeed = 24
     local generalFlyEnabled = false
@@ -579,7 +591,7 @@ local function launchGeneralHub()
     local customFlyToggleFn = nil
 
     local function registerGeneralElement(inst)
-        if inst then table.insert(generalPlayerElements, inst) end
+        if inst then table.insert(generalElements, inst) end
         return inst
     end
 
@@ -620,25 +632,25 @@ local function launchGeneralHub()
         end)
     end
 
-    local function buildGeneralPlayerUI()
-        for _, inst in ipairs(generalPlayerElements) do
+    local function buildGeneralUmumUI()
+        for _, inst in ipairs(generalElements) do
             if inst and inst.Parent then inst:Destroy() end
         end
-        table.clear(generalPlayerElements)
+        table.clear(generalElements)
 
-        local bannerCard = AddInfoBanner(playerPage, "Mode Umum Aktif • Buka kategori menu Game untuk memilih game.", Theme.AccentDark, Theme.Accent)
+        local bannerCard = AddInfoBanner(umumPage, "Fitur Umum Aktif • Buka kategori menu Game untuk memilih game.", Theme.AccentDark, Theme.Accent)
         registerGeneralElement(bannerCard)
 
-        registerGeneralElement(AddSectionHeader(playerPage, "Gerak Dasar"))
+        registerGeneralElement(AddSectionHeader(umumPage, "Gerak Dasar"))
 
-        local _, speedCard = AddToggle(playerPage, "WalkSpeed", "Kecepatan jalan standar", false, function(s)
+        local _, speedCard = AddToggle(umumPage, "WalkSpeed", "Kecepatan jalan standar", false, function(s)
             generalSpeedEnabled = s
             local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
             if hum then hum.WalkSpeed = s and generalWalkSpeed or 16 end
         end)
         registerGeneralElement(speedCard)
 
-        registerGeneralElement(AddSlider(playerPage, "Kecepatan Jalan", 16, 60, 24, "WS", function(v)
+        registerGeneralElement(AddSlider(umumPage, "Kecepatan Jalan", 16, 60, 24, "WS", function(v)
             generalWalkSpeed = v
             if generalSpeedEnabled then
                 local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -646,21 +658,21 @@ local function launchGeneralHub()
             end
         end))
 
-        local _, flyCard = AddToggle(playerPage, "Fly [F]", "Terbang mode universal", false, function(s)
+        local _, flyCard = AddToggle(umumPage, "Fly [F]", "Terbang mode universal", false, function(s)
             if s then startGeneralFly() else stopGeneralFly() end
         end)
         registerGeneralElement(flyCard)
 
-        registerGeneralElement(AddSlider(playerPage, "Kecepatan Terbang", 16, 120, 48, "SPD", function(v)
+        registerGeneralElement(AddSlider(umumPage, "Kecepatan Terbang", 16, 120, 48, "SPD", function(v)
             generalFlySpeed = v
         end))
 
-        local _, jumpCard = AddToggle(playerPage, "Infinite Jump", "Lompat bebas di udara", false, function(s)
+        local _, jumpCard = AddToggle(umumPage, "Infinite Jump", "Lompat bebas di udara", false, function(s)
             generalInfJump = s
         end)
         registerGeneralElement(jumpCard)
 
-        local _, noclipCard = AddToggle(playerPage, "Noclip", "Tembus tembok sederhana", false, function(s)
+        local _, noclipCard = AddToggle(umumPage, "Noclip", "Tembus tembok sederhana", false, function(s)
             generalNoclip = s
             if not s and player.Character then
                 for _, p in ipairs(player.Character:GetDescendants()) do
@@ -671,7 +683,7 @@ local function launchGeneralHub()
         registerGeneralElement(noclipCard)
     end
 
-    local function clearGeneralPlayerElements()
+    local function clearGeneralUmumElements(showModuleNotice)
         if generalSpeedEnabled then
             local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
             if hum then hum.WalkSpeed = 16 end
@@ -685,13 +697,18 @@ local function launchGeneralHub()
         generalInfJump = false
         generalNoclip = false
         stopGeneralFly()
-        for _, inst in ipairs(generalPlayerElements) do
+        for _, inst in ipairs(generalElements) do
             if inst and inst.Parent then inst:Destroy() end
         end
-        table.clear(generalPlayerElements)
+        table.clear(generalElements)
+
+        if showModuleNotice then
+            local noticeCard = AddInfoBanner(umumPage, "Gerak umum dinonaktifkan sementara karena modul game aktif memiliki kontrol karakter khusus.", Theme.Warning, Theme.Warning)
+            registerGeneralElement(noticeCard)
+        end
     end
 
-    buildGeneralPlayerUI()
+    buildGeneralUmumUI()
 
     trackGlobalConn(UserInputService.JumpRequest:Connect(function()
         if generalInfJump and player.Character then
@@ -715,8 +732,262 @@ local function launchGeneralHub()
         elseif input.KeyCode == Enum.KeyCode.F then
             if type(customFlyToggleFn) == "function" then
                 customFlyToggleFn()
-            elseif #generalPlayerElements > 0 then
+            elseif #generalElements > 1 then
                 if generalFlyEnabled then stopGeneralFly() else startGeneralFly() end
+            end
+        end
+    end))
+
+    -- ======================================================
+    -- TAB 2: PLAYER (PEMAIN ONLINE, REFRESH, SEARCH, AVATAR 2 BARIS)
+    -- ======================================================
+    local playerPage = createTabInternal("Player", "👤", 2, false)
+
+    -- Baris 1: Pemain Online: JUMLAH PEMAIN ONLINE + Simbol Refresh
+    local onlineHeaderCard = Instance.new("Frame", playerPage)
+    onlineHeaderCard.Size = UDim2.new(1, 0, 0, 34)
+    onlineHeaderCard.BackgroundColor3 = Theme.BgCard
+    onlineHeaderCard.BorderSizePixel = 0
+    onlineHeaderCard.LayoutOrder = 1
+    Instance.new("UICorner", onlineHeaderCard).CornerRadius = UDim.new(0, 7)
+    local ohStroke = Instance.new("UIStroke", onlineHeaderCard)
+    ohStroke.Color = Theme.AccentDark
+    ohStroke.Thickness = 0.9
+
+    local onlineCountLbl = Instance.new("TextLabel", onlineHeaderCard)
+    onlineCountLbl.Position = UDim2.new(0, 10, 0, 0)
+    onlineCountLbl.Size = UDim2.new(1, -46, 1, 0)
+    onlineCountLbl.BackgroundTransparency = 1
+    onlineCountLbl.Text = "Pemain Online: " .. tostring(#Players:GetPlayers())
+    onlineCountLbl.TextColor3 = Theme.TextPrimary
+    onlineCountLbl.TextXAlignment = Enum.TextXAlignment.Left
+    onlineCountLbl.Font = Enum.Font.GothamBold
+    onlineCountLbl.TextSize = 10.5
+
+    local refreshPlayersBtn = Instance.new("TextButton", onlineHeaderCard)
+    refreshPlayersBtn.Position = UDim2.new(1, -32, 0.5, -12)
+    refreshPlayersBtn.Size = UDim2.new(0, 24, 0, 24)
+    refreshPlayersBtn.BackgroundColor3 = Theme.BgInput
+    refreshPlayersBtn.Text = "↻"
+    refreshPlayersBtn.TextColor3 = Theme.Accent
+    refreshPlayersBtn.Font = Enum.Font.GothamBlack
+    refreshPlayersBtn.TextSize = 14
+    Instance.new("UICorner", refreshPlayersBtn).CornerRadius = UDim.new(0, 6)
+    local refStroke = Instance.new("UIStroke", refreshPlayersBtn)
+    refStroke.Color = Theme.AccentDark
+    refStroke.Thickness = 0.8
+
+    -- Baris 2: Cari Pemain + Simbol Cari
+    local playerSearchCard = Instance.new("Frame", playerPage)
+    playerSearchCard.Size = UDim2.new(1, 0, 0, 34)
+    playerSearchCard.BackgroundColor3 = Theme.BgCard
+    playerSearchCard.BorderSizePixel = 0
+    playerSearchCard.LayoutOrder = 2
+    Instance.new("UICorner", playerSearchCard).CornerRadius = UDim.new(0, 7)
+    local psStroke = Instance.new("UIStroke", playerSearchCard)
+    psStroke.Color = Theme.Border
+    psStroke.Thickness = 0.8
+
+    local playerSearchBox = Instance.new("TextBox", playerSearchCard)
+    playerSearchBox.Position = UDim2.new(0, 6, 0.5, -11)
+    playerSearchBox.Size = UDim2.new(1, -40, 0, 22)
+    playerSearchBox.BackgroundColor3 = Theme.BgInput
+    playerSearchBox.PlaceholderText = "Cari pemain..."
+    playerSearchBox.Text = ""
+    playerSearchBox.TextColor3 = Theme.TextPrimary
+    playerSearchBox.PlaceholderColor3 = Theme.TextMuted
+    playerSearchBox.TextXAlignment = Enum.TextXAlignment.Left
+    playerSearchBox.Font = Enum.Font.GothamMedium
+    playerSearchBox.TextSize = 9.5
+    playerSearchBox.ClearTextOnFocus = false
+    Instance.new("UICorner", playerSearchBox).CornerRadius = UDim.new(0, 5)
+    local psbPad = Instance.new("UIPadding", playerSearchBox)
+    psbPad.PaddingLeft = UDim.new(0, 8)
+
+    local playerSearchBtn = Instance.new("TextButton", playerSearchCard)
+    playerSearchBtn.Position = UDim2.new(1, -30, 0.5, -11)
+    playerSearchBtn.Size = UDim2.new(0, 24, 0, 22)
+    playerSearchBtn.BackgroundColor3 = Theme.AccentDark
+    playerSearchBtn.Text = "🔍"
+    playerSearchBtn.TextColor3 = Color3.new(1, 1, 1)
+    playerSearchBtn.Font = Enum.Font.GothamBold
+    playerSearchBtn.TextSize = 11
+    Instance.new("UICorner", playerSearchBtn).CornerRadius = UDim.new(0, 5)
+
+    -- Wadah Daftar Kartu Pemain (Avatar + 2 Baris: Baris 1 Jarak & @Player, Baris 2 Nama Player)
+    local playerListHolder = Instance.new("Frame", playerPage)
+    playerListHolder.Size = UDim2.new(1, 0, 0, 0)
+    playerListHolder.AutomaticSize = Enum.AutomaticSize.Y
+    playerListHolder.BackgroundTransparency = 1
+    playerListHolder.LayoutOrder = 3
+
+    local playerListLayout = Instance.new("UIListLayout", playerListHolder)
+    playerListLayout.Padding = UDim.new(0, 5)
+    playerListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+    local trackedPlayerRows = {}
+
+    local function computePlayerDistanceText(targetPlr)
+        if not targetPlr or not targetPlr.Parent then
+            return "--m"
+        end
+        if targetPlr == player then
+            return "Kamu"
+        end
+        local myChar = player.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        local targetChar = targetPlr.Character
+        local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+        if myRoot and targetRoot then
+            local studs = math.floor((myRoot.Position - targetRoot.Position).Magnitude + 0.5)
+            return tostring(studs) .. "m"
+        end
+        return "--m"
+    end
+
+    local function refreshOnlinePlayerList()
+        local allPlayers = Players:GetPlayers()
+        onlineCountLbl.Text = "Pemain Online: " .. tostring(#allPlayers)
+
+        for _, child in ipairs(playerListHolder:GetChildren()) do
+            if child:IsA("Frame") or child:IsA("TextLabel") then
+                child:Destroy()
+            end
+        end
+        table.clear(trackedPlayerRows)
+
+        local rawQuery = playerSearchBox.Text or ""
+        local query = rawQuery:match("^%s*(.-)%s*$"):lower()
+        if query:sub(1, 1) == "@" then
+            query = query:sub(2)
+        end
+
+        -- Urutkan: pemain lokal di atas, lainnya berdasarkan jarak terdekat
+        local myChar = player.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        table.sort(allPlayers, function(a, b)
+            if a == player then return true end
+            if b == player then return false end
+            local aRoot = a.Character and a.Character:FindFirstChild("HumanoidRootPart")
+            local bRoot = b.Character and b.Character:FindFirstChild("HumanoidRootPart")
+            if myRoot and aRoot and bRoot then
+                return (myRoot.Position - aRoot.Position).Magnitude < (myRoot.Position - bRoot.Position).Magnitude
+            end
+            return a.Name:lower() < b.Name:lower()
+        end)
+
+        local shownCount = 0
+        for idx, plr in ipairs(allPlayers) do
+            local uName = plr.Name or ""
+            local dName = plr.DisplayName or uName
+            local isMatch = (query == "")
+                or uName:lower():find(query, 1, true)
+                or dName:lower():find(query, 1, true)
+
+            if isMatch then
+                shownCount += 1
+                local card = Instance.new("Frame", playerListHolder)
+                card.Size = UDim2.new(1, 0, 0, 50)
+                card.BackgroundColor3 = Theme.BgCard
+                card.BorderSizePixel = 0
+                card.LayoutOrder = idx
+                Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
+                local cStroke = Instance.new("UIStroke", card)
+                cStroke.Color = (plr == player) and Theme.AccentDark or Theme.Border
+                cStroke.Thickness = 0.8
+
+                -- Gambar Avatar
+                local avatarImg = Instance.new("ImageLabel", card)
+                avatarImg.Position = UDim2.new(0, 8, 0.5, -18)
+                avatarImg.Size = UDim2.new(0, 36, 0, 36)
+                avatarImg.BackgroundColor3 = Theme.BgInput
+                avatarImg.BorderSizePixel = 0
+                avatarImg.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(plr.UserId) .. "&w=100&h=100"
+                Instance.new("UICorner", avatarImg).CornerRadius = UDim.new(1, 0)
+                local avaStroke = Instance.new("UIStroke", avatarImg)
+                avaStroke.Color = (plr == player) and Theme.Accent or Theme.Border
+                avaStroke.Thickness = 0.9
+
+                -- Baris Pertama: Jarak dan @Player
+                local distStr = computePlayerDistanceText(plr)
+                local line1Lbl = Instance.new("TextLabel", card)
+                line1Lbl.Position = UDim2.new(0, 52, 0, 7)
+                line1Lbl.Size = UDim2.new(1, -60, 0, 16)
+                line1Lbl.BackgroundTransparency = 1
+                line1Lbl.Text = string.format("%s  •  @%s", distStr, uName)
+                line1Lbl.TextColor3 = Theme.Accent
+                line1Lbl.TextXAlignment = Enum.TextXAlignment.Left
+                line1Lbl.TextTruncate = Enum.TextTruncate.AtEnd
+                line1Lbl.Font = Enum.Font.GothamBold
+                line1Lbl.TextSize = 10
+
+                -- Baris Kedua: Nama Player (DisplayName)
+                local line2Lbl = Instance.new("TextLabel", card)
+                line2Lbl.Position = UDim2.new(0, 52, 0, 25)
+                line2Lbl.Size = UDim2.new(1, -60, 0, 16)
+                line2Lbl.BackgroundTransparency = 1
+                line2Lbl.Text = dName
+                line2Lbl.TextColor3 = Theme.TextPrimary
+                line2Lbl.TextXAlignment = Enum.TextXAlignment.Left
+                line2Lbl.TextTruncate = Enum.TextTruncate.AtEnd
+                line2Lbl.Font = Enum.Font.GothamMedium
+                line2Lbl.TextSize = 9.5
+
+                table.insert(trackedPlayerRows, {
+                    Player = plr,
+                    Line1 = line1Lbl,
+                })
+            end
+        end
+
+        if shownCount == 0 then
+            local emptyLbl = Instance.new("TextLabel", playerListHolder)
+            emptyLbl.Size = UDim2.new(1, 0, 0, 32)
+            emptyLbl.BackgroundTransparency = 1
+            emptyLbl.Text = "Pemain tidak ditemukan di server ini."
+            emptyLbl.TextColor3 = Theme.TextMuted
+            emptyLbl.Font = Enum.Font.Gotham
+            emptyLbl.TextSize = 9.5
+        end
+    end
+
+    refreshOnlinePlayerList()
+
+    refreshPlayersBtn.MouseButton1Click:Connect(function()
+        refreshPlayersBtn.BackgroundColor3 = Theme.AccentDark
+        refreshOnlinePlayerList()
+        task.delay(0.15, function()
+            if refreshPlayersBtn and refreshPlayersBtn.Parent then
+                refreshPlayersBtn.BackgroundColor3 = Theme.BgInput
+            end
+        end)
+    end)
+
+    playerSearchBtn.MouseButton1Click:Connect(refreshOnlinePlayerList)
+    playerSearchBox:GetPropertyChangedSignal("Text"):Connect(refreshOnlinePlayerList)
+
+    trackGlobalConn(Players.PlayerAdded:Connect(function()
+        task.defer(refreshOnlinePlayerList)
+    end))
+
+    trackGlobalConn(Players.PlayerRemoving:Connect(function()
+        task.defer(refreshOnlinePlayerList)
+    end))
+
+    -- Pembaruan jarak berkala yang ringan (setiap 0.35 detik saat tab Player terbuka)
+    local distAcc = 0
+    trackGlobalConn(RunService.Heartbeat:Connect(function(dt)
+        distAcc += dt
+        if distAcc < 0.35 then return end
+        distAcc = 0
+        if not mainFrame.Visible or isMinimized or activeTabName ~= "Player" then
+            return
+        end
+        for _, item in ipairs(trackedPlayerRows) do
+            local plr = item.Player
+            if plr and plr.Parent and item.Line1 and item.Line1.Parent then
+                local distStr = computePlayerDistanceText(plr)
+                item.Line1.Text = string.format("%s  •  @%s", distStr, plr.Name)
             end
         end
     end))
@@ -724,7 +995,6 @@ local function launchGeneralHub()
     -- ======================================================
     -- PEMUAT MODUL GAME (HANYA BERJALAN SAAT TOMBOL OK DIKLIK)
     -- ======================================================
-    local activeGameName = nil
     local activeGameBannerLbl = nil
 
     local function unloadCurrentGameModule()
@@ -750,7 +1020,6 @@ local function launchGeneralHub()
         end
         table.clear(moduleTabs)
         customFlyToggleFn = nil
-        activeGameName = nil
 
         if activeGameBannerLbl then
             activeGameBannerLbl.TextColor3 = Theme.TextMuted
@@ -800,7 +1069,7 @@ local function launchGeneralHub()
             __newindex = function(_, k, v)
                 profileState[k] = v
                 if k == "IncludeBasic" and v == false then
-                    clearGeneralPlayerElements()
+                    clearGeneralUmumElements(true)
                 end
             end
         })
@@ -811,6 +1080,7 @@ local function launchGeneralHub()
             Profile = profileProxy,
             Theme = Theme,
             Utils = Utils,
+            UmumPage = umumPage,
             PlayerPage = playerPage,
             CreateTab = function(name, icon, order)
                 return createTabInternal(name, icon, order, true)
@@ -842,7 +1112,6 @@ local function launchGeneralHub()
             return
         end
 
-        activeGameName = gameEntry.Name
         if activeGameBannerLbl then
             activeGameBannerLbl.TextColor3 = Theme.Success
             activeGameBannerLbl.Text = "Status Aktif: " .. gameEntry.Name
@@ -852,13 +1121,17 @@ local function launchGeneralHub()
             statusCallback("Aktif: " .. gameEntry.Name .. " • Masuk otomatis!", Theme.Success)
         end
 
-        selectTab("Player")
+        if #moduleTabs > 0 then
+            selectTab(moduleTabs[1])
+        else
+            selectTab("Umum")
+        end
     end
 
     -- ======================================================
-    -- TAB 2: GAME (KATEGORI MENU TERPISAH • SEARCH A-Z + OK)
+    -- TAB 3: GAME (KATEGORI MENU TERPISAH • SEARCH A-Z + OK)
     -- ======================================================
-    local gamePage = createTabInternal("Game", "🎮", 2, false)
+    local gamePage = createTabInternal("Game", "🎮", 3, false)
 
     AddSectionHeader(gamePage, "Status Mode")
     local _, statusBannerLbl = AddInfoBanner(gamePage, "Status Aktif: Mode Umum (Belum ada game dipilih)", Theme.AccentDark, Theme.TextMuted)
@@ -1033,7 +1306,7 @@ local function launchGeneralHub()
     -- ======================================================
     local function shutdownHub()
         unloadCurrentGameModule()
-        clearGeneralPlayerElements()
+        clearGeneralUmumElements(false)
         for _, conn in ipairs(globalConnections) do
             if conn and conn.Connected then pcall(function() conn:Disconnect() end) end
         end
@@ -1131,17 +1404,14 @@ local function launchGeneralHub()
     AddSectionHeader(settingsPage, "Pengaturan Hub")
     AddActionButton(settingsPage, "Reset Posisi GUI", "Kembalikan jendela ke tengah layar", "CENTER", Theme.AccentDark, function()
         if isMinimized then
-            isMinimized = false
-            bodyFrame.Visible = true
-            mainFrame.Size = EXPANDED_SIZE
-            minBtn.Text = "-"
+            setMinimizedState(false)
         end
         mainFrame.Position = UDim2.new(0.5, -255, 0.5, -170)
     end)
     AddActionButton(settingsPage, "Kembali ke Mode Umum", "Matikan skrip game aktif & pulihkan fitur umum", "UMUM", Theme.Warning, function()
         unloadCurrentGameModule()
-        buildGeneralPlayerUI()
-        selectTab("Player")
+        buildGeneralUmumUI()
+        selectTab("Umum")
     end)
     AddActionButton(settingsPage, "Unload & Tutup Hub", "Matikan semua fitur dan hapus GUI dari layar", "UNLOAD", Theme.Danger, function()
         confirmOverlay.Visible = true
@@ -1156,17 +1426,17 @@ local function launchGeneralHub()
     AddInfoBanner(infoPage, "Papma Keuh Hub • Autentikasi aktif dengan perlindungan deteksi otomatis sehingga Anda bebas memilih game secara manual.", Theme.AccentDark, Theme.TextPrimary)
 
     AddSectionHeader(infoPage, "Panduan Penggunaan")
-    AddInfoBanner(infoPage, "1. Awal masuk berada pada Mode Umum (tab Player).\n2. Buka kategori menu Game untuk mencari & memuat skrip game (tekan OK).", Theme.Border, Theme.TextMuted)
+    AddInfoBanner(infoPage, "1. Tab Umum berisi fitur gerak universal (WalkSpeed, Fly, Inf Jump, Noclip).\n2. Tab Player menampilkan daftar pemain online, jarak, dan avatar.\n3. Tab Game digunakan untuk mencari & memuat skrip game (tekan OK).", Theme.Border, Theme.TextMuted)
 
     AddSectionHeader(infoPage, "Pintasan Keyboard")
     AddInfoBanner(infoPage, "[RightShift] : Sembunyikan atau tampilkan GUI\n[F] : Aktifkan / matikan mode terbang", Theme.Border, Theme.TextMuted)
 
-    -- Awal masuk tetap pada Tab Player (Mode Umum)
-    selectTab("Player")
+    -- Awal masuk pada Tab Umum
+    selectTab("Umum")
 end
 
 -- ======================================================
--- FASE 1: GERBANG PASSWORD SEBELUM MASUK MODE UMUM
+-- FASE 1: GERBANG PASSWORD SEBELUM MASUK HUB
 -- ======================================================
 local function showPasswordGate()
     local gateGui = Instance.new("ScreenGui")
@@ -1200,7 +1470,7 @@ local function showPasswordGate()
     gateTitle.Position = UDim2.new(0, 12, 0, 0)
     gateTitle.Size = UDim2.new(1, -44, 1, 0)
     gateTitle.BackgroundTransparency = 1
-    gateTitle.Text = "⚡ PAPMA KEUH  •  PASSWORD"
+    gateTitle.Text = "PAPMA KEUH  •  PASSWORD"
     gateTitle.TextColor3 = Theme.Accent
     gateTitle.TextXAlignment = Enum.TextXAlignment.Left
     gateTitle.Font = Enum.Font.GothamBlack
@@ -1272,7 +1542,7 @@ local function showPasswordGate()
         if entered == REQUIRED_PASSWORD then
             verified = true
             feedbackLbl.TextColor3 = Theme.Success
-            feedbackLbl.Text = "Password benar! Membuka Mode Umum..."
+            feedbackLbl.Text = "Password benar! Membuka Papma Keuh..."
             passStroke.Color = Theme.Success
             task.delay(0.25, function()
                 if gateGui and gateGui.Parent then gateGui:Destroy() end
