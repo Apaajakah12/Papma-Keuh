@@ -2,8 +2,9 @@
     ==========================================================
     PAPMA KEUH MODULE — WINGS FIGHT (PLACE ID: 88661816960259)
     Fitur:
-    1. Auto Shoot    : Auto kerusakan parah ke semua musuh di layar
-                       (tanpa batas jarak, tanpa peluru & tanpa reload)
+    1. Auto Shoot    : Auto kerusakan konsisten untuk semua pesawat
+                       (Standar & Spesial seperti NINJA/SHURIKEN)
+                       di seluruh layar tanpa batas jarak & tanpa reload
     2. Airplanes ESP : Nama Player aktif (biru) & Bot (BOT) (oranye)
                        beserta jarak meter (m)
     ==========================================================
@@ -29,14 +30,15 @@ return function(ctx)
     local COLOR_PLAYER_BLUE = Color3.fromRGB(30, 175, 255)
     local COLOR_BOT_ORANGE  = Color3.fromRGB(255, 170, 35)
     local STUDS_TO_METERS   = 0.28
-    local FIRE_INTERVAL     = 0.065
+    local FIRE_INTERVAL     = 0.06
 
     local currentAimTarget = nil
     local activeCalibrationBullets = {}
     local isTapHolding = false
+    local lastTrackedPlaneName = ""
 
     -- ======================================================
-    -- KONTROL TAP KALIBRASI TUNGGAL (HANYA JIKA BELUM TERKUNCI)
+    -- KONTROL TAP KALIBRASI AMAN (TANPA MENGGANGGU KONTROL)
     -- ======================================================
     local function releaseCalibrationTap()
         if not isTapHolding then return end
@@ -60,7 +62,7 @@ return function(ctx)
             local vim = game:GetService("VirtualInputManager")
             vim:SendMouseButtonEvent(0, 0, 0, true, game, 0)
         end)
-        task.delay(0.06, releaseCalibrationTap)
+        task.delay(0.05, releaseCalibrationTap)
     end
 
     -- ======================================================
@@ -77,7 +79,7 @@ return function(ctx)
 
     ctx.AddSectionHeader(page, "Wings Fight")
 
-    ctx.AddToggle(page, "Auto Shoot", "Serang otomatis semua musuh di layar (tanpa peluru & tanpa reload)", false, function(v)
+    ctx.AddToggle(page, "Auto Shoot", "Serang otomatis semua musuh di layar (tanpa batas jarak & tanpa reload)", false, function(v)
         state.AutoShootEnabled = v
         if not v then
             currentAimTarget = nil
@@ -140,6 +142,30 @@ return function(ctx)
             end
         end
         return model:FindFirstChildWhichIsA("BasePart", true)
+    end
+
+    -- Mengumpulkan daftar part hitbox valid milik pesawat lawan untuk memastikan setiap paket terbaca oleh server
+    local function getCandidateHitParts(model, fallbackRoot)
+        local parts = {}
+        local seen = {}
+        local function addPart(p)
+            if p and p:IsA("BasePart") and p.Parent and not seen[p] then
+                seen[p] = true
+                table.insert(parts, p)
+            end
+        end
+
+        local priorityNames = { "Hitbox", "Fuselage", "Body", "Main", "Engine", "Cockpit", "Center" }
+        for _, name in ipairs(priorityNames) do
+            addPart(model:FindFirstChild(name, true))
+        end
+        addPart(model.PrimaryPart)
+        addPart(fallbackRoot)
+
+        if #parts == 0 then
+            addPart(model:FindFirstChildWhichIsA("BasePart", true))
+        end
+        return parts
     end
 
     local function resolveLocalAircraft()
@@ -548,7 +574,7 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- AUTO SHOOT ENGINE (KERUSAKAN PARAH • TANPA BATAS JARAK)
+    -- AUTO SHOOT ENGINE (ANTI-TUNNELING + MULTI-HITBOX + AUTO-SYNC)
     -- ======================================================
     local DANGEROUS_OR_NON_WEAPON_BLACKLIST = {
         "crash", "explode", "explosion", "destroy", "die", "death", "kill",
@@ -577,20 +603,27 @@ return function(ctx)
         return true
     end
 
-    local sharedEngine = (type(getgenv) == "function" and getgenv()._PK_WingsFightCleanV6) or {
+    local sharedEngine = (type(getgenv) == "function" and getgenv()._PK_WingsFightUniversalV7) or {
         HitRemote = nil,
         HitRemoteName = nil,
         HitRemoteClass = nil,
         HitArgsTemplate = nil,
         CapturedOriginPos = Vector3.zero,
+        CapturedHitPos = Vector3.zero,
+        PlaneArchetype = "",
         HookInstalled = false,
         IsReplaying = false,
     }
     if type(getgenv) == "function" then
-        getgenv()._PK_WingsFightCleanV6 = sharedEngine
+        getgenv()._PK_WingsFightUniversalV7 = sharedEngine
     end
 
-    -- Sambungkan ulang otomatis ke remote senjata saat ganti pesawat/respawn tanpa menembak peluru
+    local function resetEngineLockForNewAircraft(newPlaneName)
+        sharedEngine.HitRemote = nil
+        sharedEngine.HitArgsTemplate = nil
+        sharedEngine.PlaneArchetype = newPlaneName or ""
+    end
+
     local function resolveActiveHitRemote(localPlane)
         if sharedEngine.HitRemote and sharedEngine.HitRemote.Parent then
             return sharedEngine.HitRemote
@@ -621,18 +654,19 @@ return function(ctx)
         return nil
     end
 
-    local function findEnemyModelInArgs(args, localPlane)
+    local function findEnemyTargetInArgs(args, localPlane)
         for _, v in ipairs(args) do
             if typeof(v) == "Instance" then
                 if v:IsA("Player") and v ~= player and v.Character then
-                    return v.Character
+                    return v.Character, getModelMainPart(v.Character)
                 elseif v:IsDescendantOf(Workspace) then
                     if not (player.Character and v:IsDescendantOf(player.Character))
                         and not (localPlane and (v == localPlane or v:IsDescendantOf(localPlane)))
                     then
                         local topM = getTopModel(v)
                         if topM and topM ~= player.Character and topM ~= localPlane then
-                            return topM
+                            local part = v:IsA("BasePart") and v or getModelMainPart(topM)
+                            return topM, part
                         end
                     end
                 end
@@ -644,14 +678,15 @@ return function(ctx)
                         then
                             local topM = getTopModel(tv)
                             if topM and topM ~= player.Character and topM ~= localPlane then
-                                return topM
+                                local part = tv:IsA("BasePart") and tv or getModelMainPart(topM)
+                                return topM, part
                             end
                         end
                     end
                 end
             end
         end
-        return nil
+        return nil, nil
     end
 
     local function onClientFireRemote(remote, method, args)
@@ -660,18 +695,16 @@ return function(ctx)
         if not isSafeWeaponRemote(remote) then return end
 
         local localPlane = resolveLocalAircraft()
-        local enemyModel = findEnemyModelInArgs(args, localPlane)
+        local enemyModel, enemyPart = findEnemyTargetInArgs(args, localPlane)
         if enemyModel then
-            -- Jangan timpa kunci senjata utama jika sudah terkunci valid
-            if sharedEngine.HitRemote and sharedEngine.HitRemote.Parent and sharedEngine.HitArgsTemplate then
-                return
-            end
             local cam = Workspace.CurrentCamera
             sharedEngine.HitRemote = remote
             sharedEngine.HitRemoteName = remote.Name
             sharedEngine.HitRemoteClass = remote.ClassName
             sharedEngine.HitArgsTemplate = args
             sharedEngine.CapturedOriginPos = cam and cam.CFrame.Position or Vector3.zero
+            sharedEngine.CapturedHitPos = (enemyPart and enemyPart.Position) or Vector3.zero
+            sharedEngine.PlaneArchetype = localPlane and localPlane.Name or sharedEngine.PlaneArchetype
             table.clear(activeCalibrationBullets)
             releaseCalibrationTap()
         end
@@ -694,7 +727,7 @@ return function(ctx)
         end)
     end
 
-    -- Peluru kalibrasi berkecepatan tinggi agar langsung menyentuh lawan bahkan di jarak 1000m+
+    -- Deteksi proyektil (peluru / shuriken) untuk kalibrasi awal yang halus & anti-tunneling
     ctx.TrackConnection(Workspace.DescendantAdded:Connect(function(inst)
         if not state.AutoShootEnabled or not inst:IsA("BasePart") then
             return
@@ -705,6 +738,7 @@ return function(ctx)
             or lowerName:find("shell", 1, true)
             or lowerName:find("tracer", 1, true)
             or lowerName:find("proj", 1, true)
+            or lowerName:find("shuriken", 1, true)
 
         if not isProjectile then
             return
@@ -718,7 +752,9 @@ return function(ctx)
                 return
             end
 
-            if resolveActiveHitRemote(localPlane) == nil and currentAimTarget and currentAimTarget.Root then
+            if (resolveActiveHitRemote(localPlane) == nil or sharedEngine.HitArgsTemplate == nil)
+                and currentAimTarget and currentAimTarget.Root
+            then
                 pcall(function()
                     inst.Transparency = 1
                     for _, d in ipairs(inst:GetDescendants()) do
@@ -732,12 +768,12 @@ return function(ctx)
         end)
     end))
 
-    -- Rekonstruksi persis paket hit utama (mempertahankan bagian hitbox & vektor asli untuk Kerusakan Parah)
-    local function buildAuthenticPayload(val, targetUnit, localPlane, currentOrigin)
-        local targetPart = targetUnit.Root
+    -- Rekonstruksi Argumen Hit dengan Pencocokan Hitbox & Vektor Presisi
+    local function buildPrecisionPayload(val, targetUnit, chosenPart, localPlane, currentOrigin)
         local targetModel = targetUnit.Model
-        local hitPos = targetPart.Position
+        local hitPos = chosenPart.Position
         local capturedOrigin = sharedEngine.CapturedOriginPos
+        local capturedHit = sharedEngine.CapturedHitPos
 
         if typeof(val) == "Instance" then
             if val:IsA("Player") and val ~= player then
@@ -753,24 +789,22 @@ return function(ctx)
             elseif val:IsA("Model") then
                 return targetModel
             elseif val:IsA("BasePart") then
-                local sameNamePart = targetModel:FindFirstChild(val.Name, true)
-                if sameNamePart and sameNamePart:IsA("BasePart") then
-                    return sameNamePart
-                end
-                return targetPart
+                return chosenPart
             end
             return val
         elseif typeof(val) == "Vector3" then
             if math.abs(val.Magnitude - 1) < 0.05 then
                 local dir = (hitPos - currentOrigin)
                 return (dir.Magnitude > 0.1) and dir.Unit or val
-            elseif capturedOrigin and (val - capturedOrigin).Magnitude < 120 then
+            elseif capturedHit and (val - capturedHit).Magnitude < 160 then
+                return hitPos
+            elseif capturedOrigin and (val - capturedOrigin).Magnitude < 160 then
                 return currentOrigin
             else
                 return hitPos
             end
         elseif typeof(val) == "CFrame" then
-            if capturedOrigin and (val.Position - capturedOrigin).Magnitude < 120 then
+            if capturedOrigin and (val.Position - capturedOrigin).Magnitude < 160 then
                 return CFrame.lookAt(currentOrigin, hitPos)
             else
                 return CFrame.new(hitPos)
@@ -778,7 +812,7 @@ return function(ctx)
         elseif type(val) == "table" then
             local sub = {}
             for tk, tv in pairs(val) do
-                sub[tk] = buildAuthenticPayload(tv, targetUnit, localPlane, currentOrigin)
+                sub[tk] = buildPrecisionPayload(tv, targetUnit, chosenPart, localPlane, currentOrigin)
             end
             return sub
         end
@@ -786,13 +820,13 @@ return function(ctx)
         return val
     end
 
-    local function sendHeavyHit(targetUnit, localPlane)
+    local function sendConsistentDamage(targetUnit, localPlane)
         local remote = resolveActiveHitRemote(localPlane)
         local template = sharedEngine.HitArgsTemplate
         if not remote or not remote.Parent or type(template) ~= "table" then
             return
         end
-        if not targetUnit or not targetUnit.Root or not targetUnit.Root.Parent then
+        if not targetUnit or not targetUnit.Model or not targetUnit.Model.Parent then
             return
         end
 
@@ -802,9 +836,15 @@ return function(ctx)
             or (cam and cam.CFrame.Position)
             or Vector3.zero
 
+        local hitParts = getCandidateHitParts(targetUnit.Model, targetUnit.Root)
+        local chosenPart = hitParts[1] or targetUnit.Root
+        if not chosenPart or not chosenPart.Parent then
+            return
+        end
+
         local clonedArgs = {}
         for i, v in ipairs(template) do
-            clonedArgs[i] = buildAuthenticPayload(v, targetUnit, localPlane, currentOrigin)
+            clonedArgs[i] = buildPrecisionPayload(v, targetUnit, chosenPart, localPlane, currentOrigin)
         end
 
         sharedEngine.IsReplaying = true
@@ -823,7 +863,7 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- LOOP UTAMA: AIRPLANES ESP & UNLIMITED-RANGE AUTO SHOOT
+    -- LOOP UTAMA: AIRPLANES ESP & CONSISTENT AUTO SHOOT
     -- ======================================================
     local espTimer = 0
     local fireTimer = 0
@@ -839,7 +879,7 @@ return function(ctx)
             updateAirplanesEsp(planes, localPlane)
         end
 
-        -- 2. Eksekusi Auto Shoot (Tanpa Batas Jarak untuk Semua Musuh di Layar)
+        -- 2. Eksekusi Auto Shoot
         if not state.AutoShootEnabled then
             return
         end
@@ -850,6 +890,14 @@ return function(ctx)
                 statusBannerLbl.Text = "Menunggu pesawat masuk ke arena..."
             end
             return
+        end
+
+        -- Deteksi pergantian tipe pesawat (misalnya dari pesawat biasa ke NINJA / SHURIKEN)
+        if localPlane.Name ~= lastTrackedPlaneName then
+            lastTrackedPlaneName = localPlane.Name
+            if sharedEngine.PlaneArchetype ~= "" and sharedEngine.PlaneArchetype ~= localPlane.Name then
+                resetEngineLockForNewAircraft(localPlane.Name)
+            end
         end
 
         local cam = Workspace.CurrentCamera
@@ -879,18 +927,24 @@ return function(ctx)
 
         currentAimTarget = onScreenEnemies[1] and onScreenEnemies[1].Unit or nil
 
-        -- Pandu peluru kalibrasi tunggal ke target tercepat (mendukung jarak 1000m+)
+        -- Pandu proyektil kalibrasi dengan kecepatan proporsional (anti-tunneling di jarak dekat maupun 1000m+)
         if currentAimTarget and currentAimTarget.Root and currentAimTarget.Root.Parent then
             local targetPos = currentAimTarget.Root.Position
             for bullet in pairs(activeCalibrationBullets) do
                 if bullet and bullet.Parent then
                     local toTarget = targetPos - bullet.Position
                     local dist = toTarget.Magnitude
-                    if dist > 0.1 then
-                        local speed = math.max(dist * 8, 4500)
+                    if dist <= 18 then
+                        -- Tempelkan tepat ke titik sasaran pada frame terakhir agar menyentuh hitbox dengan pasti
+                        pcall(function()
+                            bullet.CFrame = CFrame.new(targetPos)
+                            bullet.AssemblyLinearVelocity = toTarget.Unit * 350
+                        end)
+                    else
+                        local safeSpeed = math.clamp(dist * 3.5, 950, 3200)
                         pcall(function()
                             bullet.CFrame = CFrame.new(bullet.Position, targetPos)
-                            bullet.AssemblyLinearVelocity = toTarget.Unit * speed
+                            bullet.AssemblyLinearVelocity = toTarget.Unit * safeSpeed
                         end)
                     end
                 else
@@ -900,19 +954,21 @@ return function(ctx)
         end
 
         local activeRemote = resolveActiveHitRemote(localPlane)
+        local isCalibrated = (activeRemote ~= nil) and (type(sharedEngine.HitArgsTemplate) == "table")
 
-        if not activeRemote then
+        if not isCalibrated then
             if statusBannerLbl then
                 statusBannerLbl.TextColor3 = ctx.Theme.Warning
                 statusBannerLbl.Text = string.format(
-                    "Mengunci senjata • Musuh di layar: %d pesawat",
+                    "Menyelaraskan senjata [%s] • Musuh di layar: %d",
+                    localPlane.Name,
                     #onScreenEnemies
                 )
             end
 
             calibrationCooldown -= dt
             if #onScreenEnemies > 0 and calibrationCooldown <= 0 then
-                calibrationCooldown = 0.5
+                calibrationCooldown = 0.45
                 triggerCalibrationTap()
             end
             return
@@ -921,7 +977,8 @@ return function(ctx)
         if statusBannerLbl then
             statusBannerLbl.TextColor3 = ctx.Theme.Success
             statusBannerLbl.Text = string.format(
-                "Auto Shoot AKTIF • Target di layar: %d pesawat",
+                "Auto Shoot AKTIF [%s] • Target di layar: %d pesawat",
+                localPlane.Name,
                 #onScreenEnemies
             )
         end
@@ -938,7 +995,7 @@ return function(ctx)
 
         local batchCount = math.min(#onScreenEnemies, 8)
         for i = 1, batchCount do
-            sendHeavyHit(onScreenEnemies[i].Unit, localPlane)
+            sendConsistentDamage(onScreenEnemies[i].Unit, localPlane)
         end
     end))
 
