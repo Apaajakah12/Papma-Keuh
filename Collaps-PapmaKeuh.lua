@@ -8,6 +8,7 @@
     5. Kategori Player : Pemain Online + Refresh, Search, Jarak (studs),
                          Avatar 2 Baris, Segitiga (▼) Teleport & HUG
     6. Kategori Game   : Pencarian A-Z + tombol OK untuk masuk game
+    7. Kategori Settings: Pengaturan Transparansi GUI (0% - 85%) & Hub
     ==========================================================
 ]]
 
@@ -167,6 +168,52 @@ local function launchGeneralHub()
     mainStroke.Color = Theme.Border
     mainStroke.Thickness = 1
 
+    -- ======================================================
+    -- SISTEM PENGATURAN TRANSPARANSI GUI (ANTI-BUG)
+    -- ======================================================
+    local guiTransparencyPct = 0
+    local baseBgTrans = setmetatable({}, { __mode = "k" })
+    local baseStrokeTrans = setmetatable({}, { __mode = "k" })
+
+    local function syncObjectTransparency(inst)
+        if not inst or not inst.Parent then return end
+        local alpha = math.clamp(guiTransparencyPct / 100, 0, 0.85)
+        if inst:IsA("GuiObject") then
+            if baseBgTrans[inst] == nil then
+                baseBgTrans[inst] = inst.BackgroundTransparency
+            end
+            local baseVal = baseBgTrans[inst]
+            if baseVal < 1 then
+                inst.BackgroundTransparency = baseVal + (1 - baseVal) * alpha
+            end
+        elseif inst:IsA("UIStroke") then
+            if baseStrokeTrans[inst] == nil then
+                baseStrokeTrans[inst] = inst.Transparency
+            end
+            local baseVal = baseStrokeTrans[inst]
+            if baseVal < 1 then
+                inst.Transparency = baseVal + (1 - baseVal) * (alpha * 0.85)
+            end
+        end
+    end
+
+    local function setGuiTransparencyPercent(pct)
+        guiTransparencyPct = math.clamp(pct or 0, 0, 85)
+        syncObjectTransparency(mainFrame)
+        for _, desc in ipairs(mainFrame:GetDescendants()) do
+            syncObjectTransparency(desc)
+        end
+    end
+
+    mainFrame.DescendantAdded:Connect(function(desc)
+        -- Tunda 1 frame agar properti awal objek (seperti BackgroundTransparency = 1) selesai diatur
+        task.defer(function()
+            if desc and desc.Parent then
+                syncObjectTransparency(desc)
+            end
+        end)
+    end)
+
     -- Topbar Minimalis (Tinggi 28px, Judul "PAPMA KEUH" di Tengah, Minimize -, Close X)
     local topBar = Instance.new("Frame", mainFrame)
     topBar.Size = UDim2.new(1, 0, 0, 28)
@@ -293,6 +340,8 @@ local function launchGeneralHub()
             tData.Button.BackgroundColor3 = isSelected and Theme.BgInput or Theme.BgCard
             tData.Button.TextColor3 = isSelected and Theme.TextPrimary or Theme.TextMuted
             tData.Indicator.Visible = isSelected
+            syncObjectTransparency(tData.Button)
+            syncObjectTransparency(tData.Indicator)
         end
     end
 
@@ -334,7 +383,6 @@ local function launchGeneralHub()
         layout.Padding = UDim.new(0, 6)
         layout.SortOrder = Enum.SortOrder.LayoutOrder
 
-        -- Padding tipis mencegah UIStroke kartu terpotong tepi ScrollingFrame
         local pad = Instance.new("UIPadding", page)
         pad.PaddingTop = UDim.new(0, 2)
         pad.PaddingLeft = UDim.new(0, 2)
@@ -850,6 +898,7 @@ local function launchGeneralHub()
                 item.HugBtn.BackgroundColor3 = isHugged and Theme.Danger or Theme.Warning
                 item.HugBtn.TextColor3 = isHugged and Color3.new(1, 1, 1) or Color3.fromRGB(15, 20, 25)
                 item.HugBtn.Text = isHugged and "HUG: ON" or "HUG"
+                syncObjectTransparency(item.HugBtn)
             end
         end
     end
@@ -1608,9 +1657,15 @@ local function launchGeneralHub()
     end)
 
     -- ======================================================
-    -- TAB SETTINGS (ORDER 90)
+    -- TAB SETTINGS (TRANSPARANSI GUI & PENGATURAN HUB • ORDER 90)
     -- ======================================================
     local settingsPage = createTabInternal("Settings", "⚙", 90, false)
+
+    AddSectionHeader(settingsPage, "Tampilan GUI")
+    AddSlider(settingsPage, "Transparansi GUI", 0, 85, 0, "%", function(val)
+        setGuiTransparencyPercent(val)
+    end)
+
     AddSectionHeader(settingsPage, "Pengaturan Hub")
     AddActionButton(settingsPage, "Reset Posisi GUI", "Kembalikan jendela ke tengah layar", "CENTER", Theme.AccentDark, function()
         if isMinimized then
