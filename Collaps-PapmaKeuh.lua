@@ -3,7 +3,8 @@
     PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA
     1. Password Gate : Wajib masukkan password (COLLAPS2026)
     2. Mode Umum     : Tanpa auto-detect PlaceId saat awal masuk
-    3. Menu Game     : Tab Info -> Search Otomatis A-Z + Tombol OK
+    3. Compact Bar   : Minimize ringkas (196x36) hanya judul, + dan X
+    4. Menu Game     : Tab Info -> Search Otomatis A-Z + Tombol OK
     ==========================================================
 ]]
 
@@ -20,6 +21,9 @@ local REPO_BASE_URL = "https://raw.githubusercontent.com/Apaajakah12/Papma-Keuh/
 
 local GATE_GUI_NAME = "PapmaKeuhPasswordGate"
 local HUB_GUI_NAME  = "PapmaKeuhModern"
+
+local EXPANDED_SIZE  = UDim2.new(0, 510, 0, 340)
+local MINIMIZED_SIZE = UDim2.new(0, 196, 0, 36)
 
 local function destroyGuiByName(name)
     pcall(function()
@@ -150,7 +154,7 @@ local function launchGeneralHub()
     end
 
     local mainFrame = Instance.new("Frame", screenGui)
-    mainFrame.Size = UDim2.new(0, 510, 0, 340)
+    mainFrame.Size = EXPANDED_SIZE
     mainFrame.Position = UDim2.new(0.5, -255, 0.5, -170)
     mainFrame.BackgroundColor3 = Theme.BgMain
     mainFrame.BorderSizePixel = 0
@@ -160,7 +164,7 @@ local function launchGeneralHub()
     mainStroke.Color = Theme.Border
     mainStroke.Thickness = 1
 
-    -- Topbar
+    -- Topbar Bersih (Hanya Judul, Minimize -, dan Close X)
     local topBar = Instance.new("Frame", mainFrame)
     topBar.Size = UDim2.new(1, 0, 0, 36)
     topBar.BackgroundColor3 = Theme.BgSidebar
@@ -170,31 +174,13 @@ local function launchGeneralHub()
 
     local brandLbl = Instance.new("TextLabel", topBar)
     brandLbl.Position = UDim2.new(0, 12, 0, 0)
-    brandLbl.Size = UDim2.new(0, 118, 1, 0)
+    brandLbl.Size = UDim2.new(1, -74, 1, 0)
     brandLbl.BackgroundTransparency = 1
     brandLbl.Text = "⚡ PAPMA KEUH"
     brandLbl.TextColor3 = Theme.TextPrimary
     brandLbl.TextXAlignment = Enum.TextXAlignment.Left
     brandLbl.Font = Enum.Font.GothamBlack
     brandLbl.TextSize = 11.5
-
-    local modeBadge = Instance.new("Frame", topBar)
-    modeBadge.Position = UDim2.new(0, 134, 0.5, -10)
-    modeBadge.Size = UDim2.new(0, 150, 0, 20)
-    modeBadge.BackgroundColor3 = Theme.BgInput
-    modeBadge.BorderSizePixel = 0
-    Instance.new("UICorner", modeBadge).CornerRadius = UDim.new(0, 5)
-    local modeBadgeStroke = Instance.new("UIStroke", modeBadge)
-    modeBadgeStroke.Color = Theme.AccentDark
-    modeBadgeStroke.Thickness = 0.8
-
-    local modeBadgeLbl = Instance.new("TextLabel", modeBadge)
-    modeBadgeLbl.Size = UDim2.new(1, 0, 1, 0)
-    modeBadgeLbl.BackgroundTransparency = 1
-    modeBadgeLbl.Text = "MODE UMUM"
-    modeBadgeLbl.TextColor3 = Theme.Accent
-    modeBadgeLbl.Font = Enum.Font.GothamBlack
-    modeBadgeLbl.TextSize = 9.5
 
     local minBtn = Instance.new("TextButton", topBar)
     minBtn.Position = UDim2.new(1, -56, 0.5, -10)
@@ -225,7 +211,7 @@ local function launchGeneralHub()
     minBtn.MouseButton1Click:Connect(function()
         isMinimized = not isMinimized
         bodyFrame.Visible = not isMinimized
-        mainFrame.Size = isMinimized and UDim2.new(0, 510, 0, 36) or UDim2.new(0, 510, 0, 340)
+        mainFrame.Size = isMinimized and MINIMIZED_SIZE or EXPANDED_SIZE
         minBtn.Text = isMinimized and "+" or "-"
     end)
 
@@ -837,10 +823,6 @@ local function launchGeneralHub()
             return
         end
 
-        modeBadgeLbl.Text = gameEntry.Name:upper()
-        modeBadgeLbl.TextColor3 = Theme.Success
-        modeBadgeStroke.Color = Theme.Success
-
         if statusCallback then
             statusCallback("Aktif: " .. gameEntry.Name .. " • Masuk otomatis!", Theme.Success)
         end
@@ -854,14 +836,17 @@ local function launchGeneralHub()
     local settingsPage = createTabInternal("Settings", "⚙", 90, false)
     AddSectionHeader(settingsPage, "Pengaturan Hub")
     AddActionButton(settingsPage, "Reset Posisi GUI", "Kembalikan jendela ke tengah layar", "CENTER", Theme.AccentDark, function()
+        if isMinimized then
+            isMinimized = false
+            bodyFrame.Visible = true
+            mainFrame.Size = EXPANDED_SIZE
+            minBtn.Text = "-"
+        end
         mainFrame.Position = UDim2.new(0.5, -255, 0.5, -170)
     end)
     AddActionButton(settingsPage, "Kembali ke Mode Umum", "Matikan skrip game aktif & pulihkan fitur umum", "UMUM", Theme.Warning, function()
         unloadCurrentGameModule()
         buildGeneralPlayerUI()
-        modeBadgeLbl.Text = "MODE UMUM"
-        modeBadgeLbl.TextColor3 = Theme.Accent
-        modeBadgeStroke.Color = Theme.AccentDark
         selectTab("Player")
     end)
     AddActionButton(settingsPage, "Unload & Tutup Hub", "Matikan semua fitur dan hapus GUI dari layar", "UNLOAD", Theme.Danger, function()
