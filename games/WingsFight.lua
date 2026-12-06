@@ -1,12 +1,12 @@
 --[[
     ==========================================================
-    PAPMA KEUH MODULE — AIR COMBAT DOGFIGHT (PLACE ID: 88661816960259)
+    PAPMA KEUH MODULE — WINGS FIGHT (PLACE ID: 88661816960259)
     1. ESP Minimalis : Nama Player Aktif (Teks Biru, Nama Saja)
                        & Nama Bot diakhiri dengan (BOT)
     2. Auto-Hit      : Jarak dekat & jauh selama target terdeteksi
                        (tanpa harus pas pada lingkaran bulat lead)
     3. Autoplay Bot  : Pilot AI otomatis (kejar, tembak, break-off,
-                       dan anti-tabrak permukaan air)
+                       hindari pilar batu laut & permukaan air)
     ==========================================================
 ]]
 
@@ -47,20 +47,20 @@ return function(ctx)
     local breakOffSide = 1
 
     -- ======================================================
-    -- PEMBUATAN TAB PADA PAPMA KEUH HUB
+    -- PEMBUATAN TAB PADA PAPMA KEUH HUB (WINGS FIGHT)
     -- ======================================================
-    local page = ctx.CreateTab("Dogfight", "✈️", 10)
+    local page = ctx.CreateTab("Wings Fight", "✈️", 10)
 
     ctx.AddInfoBanner(
         page,
-        "Modul Air Combat Aktif (ID: 88661816960259) • Auto-Hit bebas area bulat & ESP Nama Player/Bot.",
+        "Modul Wings Fight Aktif • Auto-Hit bebas area bulat & ESP Nama Player/Bot.",
         ctx.Theme.AccentDark,
         ctx.Theme.Accent
     )
 
     ctx.AddSectionHeader(page, "Utama (Bot & Combat)")
 
-    ctx.AddToggle(page, "Autoplay Seperti Bot", "Pilot otomatis mengejar, bermanuver & menyerang musuh", false, function(v)
+    ctx.AddToggle(page, "Autoplay Seperti Bot", "Pilot otomatis mengejar, hindari batu laut & menyerang musuh", false, function(v)
         state.AutoPlayEnabled = v
         breakOffUntil = 0
     end)
@@ -159,7 +159,6 @@ return function(ctx)
         if clean == "" then
             clean = "Pilot"
         end
-        -- Pastikan nama bot selalu diakhiri dengan (BOT) tanpa duplikasi
         clean = clean:gsub("%s*%([Bb][Oo][Tt]%)%s*$", "")
         return clean .. " (BOT)"
     end
@@ -215,7 +214,6 @@ return function(ctx)
 
                     local isCombatUnit = (hum ~= nil) or (seat ~= nil) or hasBotTag
                     if isCombatUnit and isModelAlive(child, hum) then
-                        -- Pastikan tidak ada Player sungguhan yang sedang duduk di pesawat ini
                         local occupiedByRealPlayer = false
                         for _, plr in ipairs(Players:GetPlayers()) do
                             if plr.Character and plr.Character:IsDescendantOf(child) then
@@ -265,7 +263,7 @@ return function(ctx)
     -- SISTEM ESP MINIMALIS (NAMA SAJA: PLAYER BIRU & BOT)
     -- ======================================================
     local espFolder = Instance.new("Folder")
-    espFolder.Name = "PK_DogfightESP"
+    espFolder.Name = "PK_WingsFight_ESP"
     local okEspParent = pcall(function() espFolder.Parent = CoreGui end)
     if not okEspParent or not espFolder.Parent then
         espFolder.Parent = player:WaitForChild("PlayerGui")
@@ -376,6 +374,33 @@ return function(ctx)
     end
 
     -- ======================================================
+    -- SENSOR PENGHINDAR PILAR BATU LAUT (AUTOPLAY OBSTACLE GUARD)
+    -- ======================================================
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.IgnoreWater = false
+
+    local function checkForwardObstacle(localPlane, localRoot)
+        local filter = {}
+        if localPlane then table.insert(filter, localPlane) end
+        if player.Character then table.insert(filter, player.Character) end
+        rayParams.FilterDescendantsInstances = filter
+
+        local origin = localRoot.Position
+        local forward = localRoot.CFrame.LookVector
+        local right = localRoot.CFrame.RightVector
+
+        local hitCenter = Workspace:Raycast(origin, forward * 240, rayParams)
+        if hitCenter and hitCenter.Instance and hitCenter.Instance.CanCollide then
+            local hitLeft = Workspace:Raycast(origin, (forward - right * 0.45).Unit * 220, rayParams)
+            local hitRight = Workspace:Raycast(origin, (forward + right * 0.45).Unit * 220, rayParams)
+            local turnDir = (not hitRight) and right or ((not hitLeft) and -right or Vector3.new(0, 1, 0))
+            return (forward * 0.45 + turnDir * 0.75 + Vector3.new(0, 0.4, 0)).Unit
+        end
+        return nil
+    end
+
+    -- ======================================================
     -- MAGNETISASI PROYEKTIL JARAK JAUH (AUTO-HIT HELPER)
     -- ======================================================
     ctx.TrackConnection(Workspace.DescendantAdded:Connect(function(inst)
@@ -399,7 +424,6 @@ return function(ctx)
             local _, localRoot = getLocalAircraftAndRoot()
             if not localRoot then return end
 
-            -- Pastikan proyektil berasal dari area sekitar pesawat kita
             if (inst.Position - localRoot.Position).Magnitude <= 85 then
                 local tRoot = currentLockedTarget.Root
                 if tRoot and tRoot.Parent then
@@ -442,14 +466,16 @@ return function(ctx)
 
         local cam = Workspace.CurrentCamera
 
-        -- 3. Autoplay Seperti Bot (Manuver Terbang & Kejar Target)
+        -- 3. Autoplay Seperti Bot (Manuver Terbang, Hindari Pilar Batu & Kejar Target)
         if state.AutoPlayEnabled and localPlane then
             local now = os.clock()
             local curPos = localRoot.Position
+            local avoidDir = checkForwardObstacle(localPlane, localRoot)
             local desiredLook
 
-            -- Proteksi ketinggian agar tidak menabrak air laut
-            if curPos.Y < state.MinAltitude then
+            if avoidDir then
+                desiredLook = avoidDir
+            elseif curPos.Y < state.MinAltitude then
                 local flatDir = Vector3.new(localRoot.CFrame.LookVector.X, 0, localRoot.CFrame.LookVector.Z)
                 if flatDir.Magnitude < 0.05 then flatDir = Vector3.new(0, 0, -1) end
                 desiredLook = (flatDir.Unit + Vector3.new(0, 0.55, 0)).Unit
@@ -460,7 +486,6 @@ return function(ctx)
                 end
 
                 if now < breakOffUntil then
-                    -- Manuver belok menanjak seperti bot saat jarak terlalu rapat
                     local evadePoint = curPos
                         + (localRoot.CFrame.RightVector * (150 * breakOffSide))
                         + Vector3.new(0, 75, 0)
@@ -470,7 +495,6 @@ return function(ctx)
                     desiredLook = (leadPos - curPos).Unit
                 end
             else
-                -- Patroli melingkar halus saat belum ada musuh di langit
                 local angle = now * 0.45
                 local patrolTarget = Vector3.new(math.cos(angle) * 650, math.max(state.MinAltitude + 180, curPos.Y), math.sin(angle) * 650)
                 desiredLook = (patrolTarget - curPos).Unit
@@ -494,13 +518,11 @@ return function(ctx)
 
         -- 4. Auto-Hit Jarak Dekat & Jauh (Tidak Harus Pas di Area Bulat Lead)
         if state.AutoHitEnabled and targetEnt and leadPos then
-            -- Arahkan kamera/bidikan langsung ke titik proyeksi lead agar peluru otomatis mengarah ke target
             if cam and not state.AutoPlayEnabled then
                 local camPos = cam.CFrame.Position
                 cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(camPos, leadPos), 0.45)
             end
 
-            -- Aktifkan tool senjata jika terpasang & picu tembakan otomatis
             local char = player.Character
             local equippedTool = char and char:FindFirstChildOfClass("Tool")
             if equippedTool then
