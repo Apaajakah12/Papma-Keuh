@@ -1,12 +1,13 @@
 --[[
     ==========================================================
     PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA
-    1. Password Gate : Wajib masukkan password (COLLAPS2026)
-    2. Topbar Center : Judul "PAPMA KEUH" di tengah tanpa simbol petir
-    3. Compact Bar   : Minimize ringkas (196x36) + konfirmasi tutup X
-    4. Kategori Umum : WalkSpeed, Fly [F], Infinite Jump, Noclip
-    5. Kategori Player: Pemain Online + Refresh, Search, Avatar 2 Baris
-    6. Kategori Game : Pencarian A-Z + tombol OK untuk masuk game
+    1. Password Gate   : Wajib masukkan password (COLLAPS2026)
+    2. Topbar Minimalis: Tinggi 28px, judul "PAPMA KEUH" di tengah
+    3. Compact Bar     : Minimize ringkas (180x28) + konfirmasi tutup X
+    4. Kategori Umum   : WalkSpeed, Fly [F], Infinite Jump, Noclip
+    5. Kategori Player : Pemain Online + Refresh, Search, Jarak (studs),
+                         Avatar 2 Baris, Segitiga (▼) Teleport & HUG
+    6. Kategori Game   : Pencarian A-Z + tombol OK untuk masuk game
     ==========================================================
 ]]
 
@@ -25,7 +26,7 @@ local GATE_GUI_NAME = "PapmaKeuhPasswordGate"
 local HUB_GUI_NAME  = "PapmaKeuhModern"
 
 local EXPANDED_SIZE  = UDim2.new(0, 510, 0, 340)
-local MINIMIZED_SIZE = UDim2.new(0, 196, 0, 36)
+local MINIMIZED_SIZE = UDim2.new(0, 180, 0, 28)
 
 local function destroyGuiByName(name)
     pcall(function()
@@ -161,18 +162,24 @@ local function launchGeneralHub()
     mainFrame.BackgroundColor3 = Theme.BgMain
     mainFrame.BorderSizePixel = 0
     mainFrame.Active = true
-    Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 9)
     local mainStroke = Instance.new("UIStroke", mainFrame)
     mainStroke.Color = Theme.Border
     mainStroke.Thickness = 1
 
-    -- Topbar (Judul "PAPMA KEUH" di Tengah, Minimize -, dan Close X)
+    -- Topbar Minimalis (Tinggi 28px, Judul "PAPMA KEUH" di Tengah, Minimize -, Close X)
     local topBar = Instance.new("Frame", mainFrame)
-    topBar.Size = UDim2.new(1, 0, 0, 36)
+    topBar.Size = UDim2.new(1, 0, 0, 28)
     topBar.BackgroundColor3 = Theme.BgSidebar
     topBar.BorderSizePixel = 0
-    Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 9)
     makeDraggable(topBar, mainFrame)
+
+    local topDivider = Instance.new("Frame", topBar)
+    topDivider.Position = UDim2.new(0, 0, 1, -1)
+    topDivider.Size = UDim2.new(1, 0, 0, 1)
+    topDivider.BackgroundColor3 = Theme.Border
+    topDivider.BorderSizePixel = 0
 
     local brandLbl = Instance.new("TextLabel", topBar)
     brandLbl.Position = UDim2.new(0, 0, 0, 0)
@@ -182,42 +189,43 @@ local function launchGeneralHub()
     brandLbl.TextColor3 = Theme.TextPrimary
     brandLbl.TextXAlignment = Enum.TextXAlignment.Center
     brandLbl.Font = Enum.Font.GothamBlack
-    brandLbl.TextSize = 12
+    brandLbl.TextSize = 11
 
     local minBtn = Instance.new("TextButton", topBar)
-    minBtn.Position = UDim2.new(1, -56, 0.5, -10)
-    minBtn.Size = UDim2.new(0, 22, 0, 20)
+    minBtn.Position = UDim2.new(1, -50, 0.5, -9)
+    minBtn.Size = UDim2.new(0, 20, 0, 18)
     minBtn.BackgroundColor3 = Theme.BgInput
     minBtn.Text = "-"
     minBtn.TextColor3 = Theme.TextPrimary
     minBtn.Font = Enum.Font.GothamBold
     minBtn.TextSize = 11
-    Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 5)
+    Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 4)
 
     local closeBtn = Instance.new("TextButton", topBar)
-    closeBtn.Position = UDim2.new(1, -30, 0.5, -10)
-    closeBtn.Size = UDim2.new(0, 22, 0, 20)
+    closeBtn.Position = UDim2.new(1, -26, 0.5, -9)
+    closeBtn.Size = UDim2.new(0, 20, 0, 18)
     closeBtn.BackgroundColor3 = Theme.Danger
     closeBtn.Text = "X"
     closeBtn.TextColor3 = Color3.new(1, 1, 1)
     closeBtn.Font = Enum.Font.GothamBlack
-    closeBtn.TextSize = 10
-    Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 5)
+    closeBtn.TextSize = 9.5
+    Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 4)
 
     local bodyFrame = Instance.new("Frame", mainFrame)
-    bodyFrame.Position = UDim2.new(0, 0, 0, 36)
-    bodyFrame.Size = UDim2.new(1, 0, 1, -36)
+    bodyFrame.Position = UDim2.new(0, 0, 0, 30)
+    bodyFrame.Size = UDim2.new(1, 0, 1, -30)
     bodyFrame.BackgroundTransparency = 1
 
     local isMinimized = false
     local function setMinimizedState(minimized)
         isMinimized = minimized
         bodyFrame.Visible = not isMinimized
+        topDivider.Visible = not isMinimized
         mainFrame.Size = isMinimized and MINIMIZED_SIZE or EXPANDED_SIZE
         minBtn.Text = isMinimized and "+" or "-"
         if isMinimized then
-            brandLbl.Position = UDim2.new(0, 4, 0, 0)
-            brandLbl.Size = UDim2.new(1, -64, 1, 0)
+            brandLbl.Position = UDim2.new(0, 6, 0, 0)
+            brandLbl.Size = UDim2.new(1, -60, 1, 0)
         else
             brandLbl.Position = UDim2.new(0, 0, 0, 0)
             brandLbl.Size = UDim2.new(1, 0, 1, 0)
@@ -230,8 +238,8 @@ local function launchGeneralHub()
 
     -- Sidebar
     local sidebar = Instance.new("Frame", bodyFrame)
-    sidebar.Position = UDim2.new(0, 8, 0, 8)
-    sidebar.Size = UDim2.new(0, 118, 1, -16)
+    sidebar.Position = UDim2.new(0, 8, 0, 6)
+    sidebar.Size = UDim2.new(0, 116, 1, -12)
     sidebar.BackgroundColor3 = Theme.BgSidebar
     sidebar.BorderSizePixel = 0
     Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 8)
@@ -240,8 +248,8 @@ local function launchGeneralHub()
     sideStroke.Thickness = 0.8
 
     local sideBtnHolder = Instance.new("Frame", sidebar)
-    sideBtnHolder.Position = UDim2.new(0, 6, 0, 8)
-    sideBtnHolder.Size = UDim2.new(1, -12, 1, -44)
+    sideBtnHolder.Position = UDim2.new(0, 6, 0, 7)
+    sideBtnHolder.Size = UDim2.new(1, -12, 1, -42)
     sideBtnHolder.BackgroundTransparency = 1
 
     local sideList = Instance.new("UIListLayout", sideBtnHolder)
@@ -249,8 +257,8 @@ local function launchGeneralHub()
     sideList.SortOrder = Enum.SortOrder.LayoutOrder
 
     local keyHintLbl = Instance.new("TextLabel", sidebar)
-    keyHintLbl.Position = UDim2.new(0, 6, 1, -32)
-    keyHintLbl.Size = UDim2.new(1, -12, 0, 26)
+    keyHintLbl.Position = UDim2.new(0, 6, 1, -30)
+    keyHintLbl.Size = UDim2.new(1, -12, 0, 24)
     keyHintLbl.BackgroundTransparency = 1
     keyHintLbl.Text = "[RShift] Hide/Show\n[F] Stealth Fly"
     keyHintLbl.TextColor3 = Theme.TextMuted
@@ -258,8 +266,8 @@ local function launchGeneralHub()
     keyHintLbl.TextSize = 8.5
 
     local contentHolder = Instance.new("Frame", bodyFrame)
-    contentHolder.Position = UDim2.new(0, 134, 0, 8)
-    contentHolder.Size = UDim2.new(1, -142, 1, -16)
+    contentHolder.Position = UDim2.new(0, 130, 0, 6)
+    contentHolder.Size = UDim2.new(1, -138, 1, -12)
     contentHolder.BackgroundTransparency = 1
 
     -- ======================================================
@@ -294,7 +302,7 @@ local function launchGeneralHub()
         end
 
         local btn = Instance.new("TextButton", sideBtnHolder)
-        btn.Size = UDim2.new(1, 0, 0, 28)
+        btn.Size = UDim2.new(1, 0, 0, 27)
         btn.BackgroundColor3 = Theme.BgCard
         btn.Text = string.format("   %s  %s", icon or "•", name)
         btn.TextColor3 = Theme.TextMuted
@@ -325,8 +333,12 @@ local function launchGeneralHub()
         local layout = Instance.new("UIListLayout", page)
         layout.Padding = UDim.new(0, 6)
         layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+        -- Padding tipis mencegah UIStroke kartu terpotong tepi ScrollingFrame
         local pad = Instance.new("UIPadding", page)
-        pad.PaddingRight = UDim.new(0, 4)
+        pad.PaddingTop = UDim.new(0, 2)
+        pad.PaddingLeft = UDim.new(0, 2)
+        pad.PaddingRight = UDim.new(0, 5)
         pad.PaddingBottom = UDim.new(0, 6)
 
         tabs[name] = { Button = btn, Page = page, Indicator = indicator }
@@ -346,19 +358,19 @@ local function launchGeneralHub()
 
     local function AddSectionHeader(page, text)
         local lbl = Instance.new("TextLabel", page)
-        lbl.Size = UDim2.new(1, 0, 0, 18)
+        lbl.Size = UDim2.new(1, 0, 0, 16)
         lbl.BackgroundTransparency = 1
-        lbl.Text = "  " .. text:upper()
+        lbl.Text = " " .. text:upper()
         lbl.TextColor3 = Theme.Accent
         lbl.TextXAlignment = Enum.TextXAlignment.Left
         lbl.Font = Enum.Font.GothamBlack
-        lbl.TextSize = 9.5
+        lbl.TextSize = 9.2
         return lbl
     end
 
     local function AddInfoBanner(page, text, borderColor, textColor)
         local card = Instance.new("Frame", page)
-        card.Size = UDim2.new(1, 0, 0, 34)
+        card.Size = UDim2.new(1, 0, 0, 32)
         card.BackgroundColor3 = Theme.BgCard
         card.BorderSizePixel = 0
         Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
@@ -367,22 +379,22 @@ local function launchGeneralHub()
         st.Thickness = 0.9
 
         local lbl = Instance.new("TextLabel", card)
-        lbl.Position = UDim2.new(0, 10, 0, 3)
-        lbl.Size = UDim2.new(1, -20, 1, -6)
+        lbl.Position = UDim2.new(0, 9, 0, 2)
+        lbl.Size = UDim2.new(1, -18, 1, -4)
         lbl.BackgroundTransparency = 1
         lbl.Text = text
         lbl.TextColor3 = textColor or Theme.TextMuted
         lbl.TextXAlignment = Enum.TextXAlignment.Left
         lbl.TextWrapped = true
         lbl.Font = Enum.Font.GothamMedium
-        lbl.TextSize = 9.2
+        lbl.TextSize = 9
         return card, lbl
     end
 
     local function AddToggle(page, title, desc, default, callback)
         local state = (default == true)
         local card = Instance.new("Frame", page)
-        card.Size = UDim2.new(1, 0, 0, 40)
+        card.Size = UDim2.new(1, 0, 0, 38)
         card.BackgroundColor3 = Theme.BgCard
         card.BorderSizePixel = 0
         Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
@@ -391,18 +403,18 @@ local function launchGeneralHub()
         st.Thickness = 0.8
 
         local tLbl = Instance.new("TextLabel", card)
-        tLbl.Position = UDim2.new(0, 10, 0, 6)
-        tLbl.Size = UDim2.new(1, -60, 0, 14)
+        tLbl.Position = UDim2.new(0, 10, 0, 5)
+        tLbl.Size = UDim2.new(1, -58, 0, 14)
         tLbl.BackgroundTransparency = 1
         tLbl.Text = title
         tLbl.TextColor3 = Theme.TextPrimary
         tLbl.TextXAlignment = Enum.TextXAlignment.Left
         tLbl.Font = Enum.Font.GothamBold
-        tLbl.TextSize = 10.5
+        tLbl.TextSize = 10.2
 
         local dLbl = Instance.new("TextLabel", card)
-        dLbl.Position = UDim2.new(0, 10, 0, 21)
-        dLbl.Size = UDim2.new(1, -60, 0, 13)
+        dLbl.Position = UDim2.new(0, 10, 0, 20)
+        dLbl.Size = UDim2.new(1, -58, 0, 13)
         dLbl.BackgroundTransparency = 1
         dLbl.Text = desc or ""
         dLbl.TextColor3 = Theme.TextMuted
@@ -412,8 +424,8 @@ local function launchGeneralHub()
         dLbl.TextSize = 8.8
 
         local switchTrack = Instance.new("TextButton", card)
-        switchTrack.Position = UDim2.new(1, -46, 0.5, -9)
-        switchTrack.Size = UDim2.new(0, 36, 0, 18)
+        switchTrack.Position = UDim2.new(1, -44, 0.5, -9)
+        switchTrack.Size = UDim2.new(0, 34, 0, 18)
         switchTrack.BackgroundColor3 = state and Theme.Accent or Theme.BgInput
         switchTrack.Text = ""
         Instance.new("UICorner", switchTrack).CornerRadius = UDim.new(1, 0)
@@ -447,7 +459,7 @@ local function launchGeneralHub()
     local function AddSlider(page, title, minVal, maxVal, defaultVal, suffix, callback)
         local curVal = math.clamp(defaultVal or minVal, minVal, maxVal)
         local card = Instance.new("Frame", page)
-        card.Size = UDim2.new(1, 0, 0, 44)
+        card.Size = UDim2.new(1, 0, 0, 42)
         card.BackgroundColor3 = Theme.BgCard
         card.BorderSizePixel = 0
         Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
@@ -463,7 +475,7 @@ local function launchGeneralHub()
         tLbl.TextColor3 = Theme.TextPrimary
         tLbl.TextXAlignment = Enum.TextXAlignment.Left
         tLbl.Font = Enum.Font.GothamBold
-        tLbl.TextSize = 10.2
+        tLbl.TextSize = 10
 
         local vLbl = Instance.new("TextLabel", card)
         vLbl.Position = UDim2.new(1, -80, 0, 5)
@@ -473,10 +485,10 @@ local function launchGeneralHub()
         vLbl.TextColor3 = Theme.Accent
         vLbl.TextXAlignment = Enum.TextXAlignment.Right
         vLbl.Font = Enum.Font.GothamBlack
-        vLbl.TextSize = 10
+        vLbl.TextSize = 9.8
 
         local track = Instance.new("Frame", card)
-        track.Position = UDim2.new(0, 10, 0, 27)
+        track.Position = UDim2.new(0, 10, 0, 26)
         track.Size = UDim2.new(1, -20, 0, 6)
         track.BackgroundColor3 = Theme.BgInput
         track.BorderSizePixel = 0
@@ -530,7 +542,7 @@ local function launchGeneralHub()
 
     local function AddActionButton(page, title, desc, btnText, btnColor, callback)
         local card = Instance.new("Frame", page)
-        card.Size = UDim2.new(1, 0, 0, 38)
+        card.Size = UDim2.new(1, 0, 0, 36)
         card.BackgroundColor3 = Theme.BgCard
         card.BorderSizePixel = 0
         Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
@@ -539,18 +551,18 @@ local function launchGeneralHub()
         st.Thickness = 0.8
 
         local tLbl = Instance.new("TextLabel", card)
-        tLbl.Position = UDim2.new(0, 10, 0, 5)
-        tLbl.Size = UDim2.new(1, -86, 0, 14)
+        tLbl.Position = UDim2.new(0, 10, 0, 4)
+        tLbl.Size = UDim2.new(1, -84, 0, 14)
         tLbl.BackgroundTransparency = 1
         tLbl.Text = title
         tLbl.TextColor3 = Theme.TextPrimary
         tLbl.TextXAlignment = Enum.TextXAlignment.Left
         tLbl.Font = Enum.Font.GothamBold
-        tLbl.TextSize = 10.5
+        tLbl.TextSize = 10.2
 
         local dLbl = Instance.new("TextLabel", card)
-        dLbl.Position = UDim2.new(0, 10, 0, 20)
-        dLbl.Size = UDim2.new(1, -86, 0, 13)
+        dLbl.Position = UDim2.new(0, 10, 0, 19)
+        dLbl.Size = UDim2.new(1, -84, 0, 13)
         dLbl.BackgroundTransparency = 1
         dLbl.Text = desc or ""
         dLbl.TextColor3 = Theme.TextMuted
@@ -560,13 +572,13 @@ local function launchGeneralHub()
         dLbl.TextSize = 8.8
 
         local btn = Instance.new("TextButton", card)
-        btn.Position = UDim2.new(1, -74, 0.5, -10.5)
-        btn.Size = UDim2.new(0, 64, 0, 21)
+        btn.Position = UDim2.new(1, -72, 0.5, -10)
+        btn.Size = UDim2.new(0, 62, 0, 20)
         btn.BackgroundColor3 = btnColor or Theme.Accent
         btn.Text = btnText or "RUN"
         btn.TextColor3 = Color3.new(1, 1, 1)
         btn.Font = Enum.Font.GothamBlack
-        btn.TextSize = 9
+        btn.TextSize = 8.8
         Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
 
         btn.MouseButton1Click:Connect(function()
@@ -739,58 +751,58 @@ local function launchGeneralHub()
     end))
 
     -- ======================================================
-    -- TAB 2: PLAYER (PEMAIN ONLINE, REFRESH, SEARCH, AVATAR 2 BARIS)
+    -- TAB 2: PLAYER (COMPACT HEADER, STUDS, SEGITIGA TELEPORT & HUG)
     -- ======================================================
     local playerPage = createTabInternal("Player", "👤", 2, false)
 
-    -- Baris 1: Pemain Online: JUMLAH PEMAIN ONLINE + Simbol Refresh
+    -- Header Ringkas (26px): Pemain Online + Tombol Refresh (🔄)
     local onlineHeaderCard = Instance.new("Frame", playerPage)
-    onlineHeaderCard.Size = UDim2.new(1, 0, 0, 34)
+    onlineHeaderCard.Size = UDim2.new(1, 0, 0, 26)
     onlineHeaderCard.BackgroundColor3 = Theme.BgCard
     onlineHeaderCard.BorderSizePixel = 0
     onlineHeaderCard.LayoutOrder = 1
-    Instance.new("UICorner", onlineHeaderCard).CornerRadius = UDim.new(0, 7)
+    Instance.new("UICorner", onlineHeaderCard).CornerRadius = UDim.new(0, 6)
     local ohStroke = Instance.new("UIStroke", onlineHeaderCard)
     ohStroke.Color = Theme.AccentDark
-    ohStroke.Thickness = 0.9
+    ohStroke.Thickness = 0.8
 
     local onlineCountLbl = Instance.new("TextLabel", onlineHeaderCard)
-    onlineCountLbl.Position = UDim2.new(0, 10, 0, 0)
-    onlineCountLbl.Size = UDim2.new(1, -46, 1, 0)
+    onlineCountLbl.Position = UDim2.new(0, 9, 0, 0)
+    onlineCountLbl.Size = UDim2.new(1, -40, 1, 0)
     onlineCountLbl.BackgroundTransparency = 1
     onlineCountLbl.Text = "Pemain Online: " .. tostring(#Players:GetPlayers())
     onlineCountLbl.TextColor3 = Theme.TextPrimary
     onlineCountLbl.TextXAlignment = Enum.TextXAlignment.Left
     onlineCountLbl.Font = Enum.Font.GothamBold
-    onlineCountLbl.TextSize = 10.5
+    onlineCountLbl.TextSize = 9.8
 
     local refreshPlayersBtn = Instance.new("TextButton", onlineHeaderCard)
-    refreshPlayersBtn.Position = UDim2.new(1, -32, 0.5, -12)
-    refreshPlayersBtn.Size = UDim2.new(0, 24, 0, 24)
+    refreshPlayersBtn.Position = UDim2.new(1, -26, 0.5, -10)
+    refreshPlayersBtn.Size = UDim2.new(0, 22, 0, 20)
     refreshPlayersBtn.BackgroundColor3 = Theme.BgInput
-    refreshPlayersBtn.Text = "↻"
+    refreshPlayersBtn.Text = "🔄"
     refreshPlayersBtn.TextColor3 = Theme.Accent
-    refreshPlayersBtn.Font = Enum.Font.GothamBlack
-    refreshPlayersBtn.TextSize = 14
-    Instance.new("UICorner", refreshPlayersBtn).CornerRadius = UDim.new(0, 6)
+    refreshPlayersBtn.Font = Enum.Font.GothamBold
+    refreshPlayersBtn.TextSize = 10.5
+    Instance.new("UICorner", refreshPlayersBtn).CornerRadius = UDim.new(0, 5)
     local refStroke = Instance.new("UIStroke", refreshPlayersBtn)
     refStroke.Color = Theme.AccentDark
     refStroke.Thickness = 0.8
 
-    -- Baris 2: Cari Pemain + Simbol Cari
+    -- Baris Cari Pemain Ringkas (26px)
     local playerSearchCard = Instance.new("Frame", playerPage)
-    playerSearchCard.Size = UDim2.new(1, 0, 0, 34)
+    playerSearchCard.Size = UDim2.new(1, 0, 0, 26)
     playerSearchCard.BackgroundColor3 = Theme.BgCard
     playerSearchCard.BorderSizePixel = 0
     playerSearchCard.LayoutOrder = 2
-    Instance.new("UICorner", playerSearchCard).CornerRadius = UDim.new(0, 7)
+    Instance.new("UICorner", playerSearchCard).CornerRadius = UDim.new(0, 6)
     local psStroke = Instance.new("UIStroke", playerSearchCard)
     psStroke.Color = Theme.Border
     psStroke.Thickness = 0.8
 
     local playerSearchBox = Instance.new("TextBox", playerSearchCard)
-    playerSearchBox.Position = UDim2.new(0, 6, 0.5, -11)
-    playerSearchBox.Size = UDim2.new(1, -40, 0, 22)
+    playerSearchBox.Position = UDim2.new(0, 4, 0.5, -10)
+    playerSearchBox.Size = UDim2.new(1, -34, 0, 20)
     playerSearchBox.BackgroundColor3 = Theme.BgInput
     playerSearchBox.PlaceholderText = "Cari pemain..."
     playerSearchBox.Text = ""
@@ -798,23 +810,23 @@ local function launchGeneralHub()
     playerSearchBox.PlaceholderColor3 = Theme.TextMuted
     playerSearchBox.TextXAlignment = Enum.TextXAlignment.Left
     playerSearchBox.Font = Enum.Font.GothamMedium
-    playerSearchBox.TextSize = 9.5
+    playerSearchBox.TextSize = 9.2
     playerSearchBox.ClearTextOnFocus = false
     Instance.new("UICorner", playerSearchBox).CornerRadius = UDim.new(0, 5)
     local psbPad = Instance.new("UIPadding", playerSearchBox)
-    psbPad.PaddingLeft = UDim.new(0, 8)
+    psbPad.PaddingLeft = UDim.new(0, 7)
 
     local playerSearchBtn = Instance.new("TextButton", playerSearchCard)
-    playerSearchBtn.Position = UDim2.new(1, -30, 0.5, -11)
-    playerSearchBtn.Size = UDim2.new(0, 24, 0, 22)
+    playerSearchBtn.Position = UDim2.new(1, -26, 0.5, -10)
+    playerSearchBtn.Size = UDim2.new(0, 22, 0, 20)
     playerSearchBtn.BackgroundColor3 = Theme.AccentDark
     playerSearchBtn.Text = "🔍"
     playerSearchBtn.TextColor3 = Color3.new(1, 1, 1)
     playerSearchBtn.Font = Enum.Font.GothamBold
-    playerSearchBtn.TextSize = 11
+    playerSearchBtn.TextSize = 10
     Instance.new("UICorner", playerSearchBtn).CornerRadius = UDim.new(0, 5)
 
-    -- Wadah Daftar Kartu Pemain (Avatar + 2 Baris: Baris 1 Jarak & @Player, Baris 2 Nama Player)
+    -- Wadah Daftar Pemain
     local playerListHolder = Instance.new("Frame", playerPage)
     playerListHolder.Size = UDim2.new(1, 0, 0, 0)
     playerListHolder.AutomaticSize = Enum.AutomaticSize.Y
@@ -822,14 +834,132 @@ local function launchGeneralHub()
     playerListHolder.LayoutOrder = 3
 
     local playerListLayout = Instance.new("UIListLayout", playerListHolder)
-    playerListLayout.Padding = UDim.new(0, 5)
+    playerListLayout.Padding = UDim.new(0, 4)
     playerListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
+    -- Sistem State & Anti-Bug untuk Teleport & HUG
     local trackedPlayerRows = {}
+    local expandedPlayerUserId = nil
+    local hugTargetPlayer = nil
+    local hugHeartbeatConn = nil
+
+    local function updateAllHugButtonsUI()
+        for _, item in ipairs(trackedPlayerRows) do
+            if item.HugBtn and item.HugBtn.Parent then
+                local isHugged = (hugTargetPlayer ~= nil and item.Player == hugTargetPlayer)
+                item.HugBtn.BackgroundColor3 = isHugged and Theme.Danger or Theme.Warning
+                item.HugBtn.TextColor3 = isHugged and Color3.new(1, 1, 1) or Color3.fromRGB(15, 20, 25)
+                item.HugBtn.Text = isHugged and "HUG: ON" or "HUG"
+            end
+        end
+    end
+
+    local function stopHug()
+        hugTargetPlayer = nil
+        if hugHeartbeatConn then
+            hugHeartbeatConn:Disconnect()
+            hugHeartbeatConn = nil
+        end
+        pcall(function()
+            local myChar = player.Character
+            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            if myRoot then
+                myRoot.AssemblyLinearVelocity = Vector3.zero
+                myRoot.AssemblyAngularVelocity = Vector3.zero
+                local look = myRoot.CFrame.LookVector
+                local flatLook = Vector3.new(look.X, 0, look.Z)
+                if flatLook.Magnitude > 0.01 then
+                    myRoot.CFrame = CFrame.new(myRoot.Position, myRoot.Position + flatLook.Unit)
+                end
+            end
+        end)
+        updateAllHugButtonsUI()
+    end
+
+    local function startHug(targetPlr)
+        if not targetPlr or targetPlr == player or not targetPlr.Parent then
+            stopHug()
+            return
+        end
+        if hugTargetPlayer == targetPlr then
+            stopHug()
+            return
+        end
+
+        stopHug()
+        hugTargetPlayer = targetPlr
+        updateAllHugButtonsUI()
+
+        hugHeartbeatConn = RunService.Heartbeat:Connect(function()
+            if not hugTargetPlayer or not hugTargetPlayer.Parent then
+                stopHug()
+                return
+            end
+
+            local myChar = player.Character
+            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+
+            local targetChar = hugTargetPlayer.Character
+            local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+            local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+
+            if not myRoot or not myHum or myHum.Health <= 0 then
+                stopHug()
+                return
+            end
+            if not targetRoot or not targetHum or targetHum.Health <= 0 then
+                stopHug()
+                return
+            end
+
+            if myHum.Sit then
+                myHum.Sit = false
+            end
+
+            -- Gerakan menempel pada tubuh target sambil bergoyang maju-mundur & kiri-kanan
+            local t = os.clock() * 18
+            local zPush = 0.85 + math.sin(t) * 0.65
+            local xSway = math.cos(t * 0.5) * 0.25
+            local pitchAngle = math.rad(12 + math.sin(t) * 10)
+            local rollAngle = math.sin(t * 0.5) * math.rad(8)
+
+            myRoot.AssemblyLinearVelocity = Vector3.zero
+            myRoot.AssemblyAngularVelocity = Vector3.zero
+            myRoot.CFrame = targetRoot.CFrame
+                * CFrame.new(xSway, 0, zPush)
+                * CFrame.Angles(-pitchAngle, 0, rollAngle)
+        end)
+    end
+
+    local function teleportToPlayer(targetPlr)
+        if not targetPlr or targetPlr == player or not targetPlr.Parent then
+            return false
+        end
+        if hugTargetPlayer then
+            stopHug()
+        end
+        local myChar = player.Character
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+        local targetChar = targetPlr.Character
+        local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+
+        if myRoot and targetRoot then
+            if myHum and myHum.Sit then
+                myHum.Sit = false
+            end
+            myRoot.AssemblyLinearVelocity = Vector3.zero
+            myRoot.AssemblyAngularVelocity = Vector3.zero
+            myRoot.CFrame = targetRoot.CFrame * CFrame.new(0, 0.5, 2.2)
+            return true
+        end
+        return false
+    end
 
     local function computePlayerDistanceText(targetPlr)
         if not targetPlr or not targetPlr.Parent then
-            return "--m"
+            return "-- studs"
         end
         if targetPlr == player then
             return "Kamu"
@@ -840,9 +970,9 @@ local function launchGeneralHub()
         local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
         if myRoot and targetRoot then
             local studs = math.floor((myRoot.Position - targetRoot.Position).Magnitude + 0.5)
-            return tostring(studs) .. "m"
+            return tostring(studs) .. " studs"
         end
-        return "--m"
+        return "-- studs"
     end
 
     local function refreshOnlinePlayerList()
@@ -862,7 +992,6 @@ local function launchGeneralHub()
             query = query:sub(2)
         end
 
-        -- Urutkan: pemain lokal di atas, lainnya berdasarkan jarak terdekat
         local myChar = player.Character
         local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
         table.sort(allPlayers, function(a, b)
@@ -886,68 +1015,142 @@ local function launchGeneralHub()
 
             if isMatch then
                 shownCount += 1
+                local isSelf = (plr == player)
+                local isExpanded = (not isSelf) and (expandedPlayerUserId == plr.UserId)
+
+                -- Kartu Pemain Ringkas (38px tertutup, 68px terbuka untuk Teleport & HUG)
                 local card = Instance.new("Frame", playerListHolder)
-                card.Size = UDim2.new(1, 0, 0, 50)
+                card.Size = isExpanded and UDim2.new(1, 0, 0, 68) or UDim2.new(1, 0, 0, 38)
                 card.BackgroundColor3 = Theme.BgCard
                 card.BorderSizePixel = 0
                 card.LayoutOrder = idx
-                Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
+                Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
                 local cStroke = Instance.new("UIStroke", card)
-                cStroke.Color = (plr == player) and Theme.AccentDark or Theme.Border
+                cStroke.Color = isSelf and Theme.AccentDark or (isExpanded and Theme.Accent or Theme.Border)
                 cStroke.Thickness = 0.8
 
-                -- Gambar Avatar
+                -- Gambar Avatar (28x28)
                 local avatarImg = Instance.new("ImageLabel", card)
-                avatarImg.Position = UDim2.new(0, 8, 0.5, -18)
-                avatarImg.Size = UDim2.new(0, 36, 0, 36)
+                avatarImg.Position = UDim2.new(0, 6, 0, 5)
+                avatarImg.Size = UDim2.new(0, 28, 0, 28)
                 avatarImg.BackgroundColor3 = Theme.BgInput
                 avatarImg.BorderSizePixel = 0
                 avatarImg.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(plr.UserId) .. "&w=100&h=100"
                 Instance.new("UICorner", avatarImg).CornerRadius = UDim.new(1, 0)
                 local avaStroke = Instance.new("UIStroke", avatarImg)
-                avaStroke.Color = (plr == player) and Theme.Accent or Theme.Border
-                avaStroke.Thickness = 0.9
+                avaStroke.Color = isSelf and Theme.Accent or Theme.Border
+                avaStroke.Thickness = 0.8
 
-                -- Baris Pertama: Jarak dan @Player
+                -- Baris Pertama: Jarak (studs) dan @Player
                 local distStr = computePlayerDistanceText(plr)
                 local line1Lbl = Instance.new("TextLabel", card)
-                line1Lbl.Position = UDim2.new(0, 52, 0, 7)
-                line1Lbl.Size = UDim2.new(1, -60, 0, 16)
+                line1Lbl.Position = UDim2.new(0, 40, 0, 4)
+                line1Lbl.Size = UDim2.new(1, -68, 0, 14)
                 line1Lbl.BackgroundTransparency = 1
                 line1Lbl.Text = string.format("%s  •  @%s", distStr, uName)
                 line1Lbl.TextColor3 = Theme.Accent
                 line1Lbl.TextXAlignment = Enum.TextXAlignment.Left
                 line1Lbl.TextTruncate = Enum.TextTruncate.AtEnd
                 line1Lbl.Font = Enum.Font.GothamBold
-                line1Lbl.TextSize = 10
+                line1Lbl.TextSize = 9.4
 
                 -- Baris Kedua: Nama Player (DisplayName)
                 local line2Lbl = Instance.new("TextLabel", card)
-                line2Lbl.Position = UDim2.new(0, 52, 0, 25)
-                line2Lbl.Size = UDim2.new(1, -60, 0, 16)
+                line2Lbl.Position = UDim2.new(0, 40, 0, 19)
+                line2Lbl.Size = UDim2.new(1, -68, 0, 14)
                 line2Lbl.BackgroundTransparency = 1
                 line2Lbl.Text = dName
                 line2Lbl.TextColor3 = Theme.TextPrimary
                 line2Lbl.TextXAlignment = Enum.TextXAlignment.Left
                 line2Lbl.TextTruncate = Enum.TextTruncate.AtEnd
                 line2Lbl.Font = Enum.Font.GothamMedium
-                line2Lbl.TextSize = 9.5
+                line2Lbl.TextSize = 9
+
+                local hugBtnRef = nil
+
+                if not isSelf then
+                    -- Tombol Segitiga Kecil (▼ / ▲) di Ujung Kanan Box Player
+                    local triBtn = Instance.new("TextButton", card)
+                    triBtn.Position = UDim2.new(1, -24, 0, 9)
+                    triBtn.Size = UDim2.new(0, 18, 0, 20)
+                    triBtn.BackgroundColor3 = isExpanded and Theme.AccentDark or Theme.BgInput
+                    triBtn.Text = isExpanded and "▲" or "▼"
+                    triBtn.TextColor3 = isExpanded and Color3.new(1, 1, 1) or Theme.Accent
+                    triBtn.Font = Enum.Font.GothamBlack
+                    triBtn.TextSize = 9
+                    Instance.new("UICorner", triBtn).CornerRadius = UDim.new(0, 4)
+
+                    -- Panel Aksi (Teleport & HUG) saat Segitiga Diklik
+                    local actionRow = Instance.new("Frame", card)
+                    actionRow.Position = UDim2.new(0, 6, 0, 39)
+                    actionRow.Size = UDim2.new(1, -12, 0, 23)
+                    actionRow.BackgroundTransparency = 1
+                    actionRow.Visible = isExpanded
+
+                    local tpBtn = Instance.new("TextButton", actionRow)
+                    tpBtn.Position = UDim2.new(0, 0, 0, 0)
+                    tpBtn.Size = UDim2.new(0.5, -3, 1, 0)
+                    tpBtn.BackgroundColor3 = Theme.AccentDark
+                    tpBtn.Text = "TELEPORT"
+                    tpBtn.TextColor3 = Color3.new(1, 1, 1)
+                    tpBtn.Font = Enum.Font.GothamBlack
+                    tpBtn.TextSize = 8.8
+                    Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 5)
+
+                    local isHuggedNow = (hugTargetPlayer == plr)
+                    local hugBtn = Instance.new("TextButton", actionRow)
+                    hugBtn.Position = UDim2.new(0.5, 3, 0, 0)
+                    hugBtn.Size = UDim2.new(0.5, -3, 1, 0)
+                    hugBtn.BackgroundColor3 = isHuggedNow and Theme.Danger or Theme.Warning
+                    hugBtn.Text = isHuggedNow and "HUG: ON" or "HUG"
+                    hugBtn.TextColor3 = isHuggedNow and Color3.new(1, 1, 1) or Color3.fromRGB(15, 20, 25)
+                    hugBtn.Font = Enum.Font.GothamBlack
+                    hugBtn.TextSize = 8.8
+                    Instance.new("UICorner", hugBtn).CornerRadius = UDim.new(0, 5)
+                    hugBtnRef = hugBtn
+
+                    triBtn.MouseButton1Click:Connect(function()
+                        if expandedPlayerUserId == plr.UserId then
+                            expandedPlayerUserId = nil
+                        else
+                            expandedPlayerUserId = plr.UserId
+                        end
+                        refreshOnlinePlayerList()
+                    end)
+
+                    tpBtn.MouseButton1Click:Connect(function()
+                        local ok = teleportToPlayer(plr)
+                        tpBtn.Text = ok and "TERKIRIM!" or "GAGAL"
+                        tpBtn.BackgroundColor3 = ok and Theme.Success or Theme.Danger
+                        task.delay(0.55, function()
+                            if tpBtn and tpBtn.Parent then
+                                tpBtn.Text = "TELEPORT"
+                                tpBtn.BackgroundColor3 = Theme.AccentDark
+                            end
+                        end)
+                    end)
+
+                    hugBtn.MouseButton1Click:Connect(function()
+                        startHug(plr)
+                    end)
+                end
 
                 table.insert(trackedPlayerRows, {
                     Player = plr,
                     Line1 = line1Lbl,
+                    HugBtn = hugBtnRef,
                 })
             end
         end
 
         if shownCount == 0 then
             local emptyLbl = Instance.new("TextLabel", playerListHolder)
-            emptyLbl.Size = UDim2.new(1, 0, 0, 32)
+            emptyLbl.Size = UDim2.new(1, 0, 0, 28)
             emptyLbl.BackgroundTransparency = 1
             emptyLbl.Text = "Pemain tidak ditemukan di server ini."
             emptyLbl.TextColor3 = Theme.TextMuted
             emptyLbl.Font = Enum.Font.Gotham
-            emptyLbl.TextSize = 9.5
+            emptyLbl.TextSize = 9.2
         end
     end
 
@@ -970,11 +1173,17 @@ local function launchGeneralHub()
         task.defer(refreshOnlinePlayerList)
     end))
 
-    trackGlobalConn(Players.PlayerRemoving:Connect(function()
+    trackGlobalConn(Players.PlayerRemoving:Connect(function(leavingPlr)
+        if leavingPlr == hugTargetPlayer then
+            stopHug()
+        end
+        if leavingPlr and leavingPlr.UserId == expandedPlayerUserId then
+            expandedPlayerUserId = nil
+        end
         task.defer(refreshOnlinePlayerList)
     end))
 
-    -- Pembaruan jarak berkala yang ringan (setiap 0.35 detik saat tab Player terbuka)
+    -- Pembaruan jarak berkala dalam satuan studs (setiap 0.35 detik saat tab Player terbuka)
     local distAcc = 0
     trackGlobalConn(RunService.Heartbeat:Connect(function(dt)
         distAcc += dt
@@ -1140,7 +1349,7 @@ local function launchGeneralHub()
     AddSectionHeader(gamePage, "Pilih Game (Urutan A - Z)")
 
     local gameMenuCard = Instance.new("Frame", gamePage)
-    gameMenuCard.Size = UDim2.new(1, 0, 0, 62)
+    gameMenuCard.Size = UDim2.new(1, 0, 0, 58)
     gameMenuCard.BackgroundColor3 = Theme.BgCard
     gameMenuCard.BorderSizePixel = 0
     Instance.new("UICorner", gameMenuCard).CornerRadius = UDim.new(0, 7)
@@ -1149,17 +1358,17 @@ local function launchGeneralHub()
     gmStroke.Thickness = 0.9
 
     local gmTitle = Instance.new("TextLabel", gameMenuCard)
-    gmTitle.Position = UDim2.new(0, 10, 0, 6)
+    gmTitle.Position = UDim2.new(0, 10, 0, 5)
     gmTitle.Size = UDim2.new(1, -20, 0, 14)
     gmTitle.BackgroundTransparency = 1
     gmTitle.Text = "Pencarian Game"
     gmTitle.TextColor3 = Theme.TextPrimary
     gmTitle.TextXAlignment = Enum.TextXAlignment.Left
     gmTitle.Font = Enum.Font.GothamBold
-    gmTitle.TextSize = 10.5
+    gmTitle.TextSize = 10.2
 
     local gmStatusLbl = Instance.new("TextLabel", gameMenuCard)
-    gmStatusLbl.Position = UDim2.new(0, 10, 0, 21)
+    gmStatusLbl.Position = UDim2.new(0, 10, 0, 19)
     gmStatusLbl.Size = UDim2.new(1, -20, 0, 13)
     gmStatusLbl.BackgroundTransparency = 1
     gmStatusLbl.Text = "Ketik nama game untuk memunculkan daftar A-Z..."
@@ -1167,10 +1376,10 @@ local function launchGeneralHub()
     gmStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
     gmStatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
     gmStatusLbl.Font = Enum.Font.Gotham
-    gmStatusLbl.TextSize = 8.8
+    gmStatusLbl.TextSize = 8.6
 
     local gameSearchBox = Instance.new("TextBox", gameMenuCard)
-    gameSearchBox.Position = UDim2.new(0, 10, 0, 36)
+    gameSearchBox.Position = UDim2.new(0, 10, 0, 34)
     gameSearchBox.Size = UDim2.new(1, -20, 0, 20)
     gameSearchBox.BackgroundColor3 = Theme.BgInput
     gameSearchBox.PlaceholderText = "Ketik nama game (contoh: Violence)..."
@@ -1179,14 +1388,14 @@ local function launchGeneralHub()
     gameSearchBox.PlaceholderColor3 = Theme.TextMuted
     gameSearchBox.TextXAlignment = Enum.TextXAlignment.Left
     gameSearchBox.Font = Enum.Font.GothamMedium
-    gameSearchBox.TextSize = 9.5
+    gameSearchBox.TextSize = 9.2
     gameSearchBox.ClearTextOnFocus = false
     Instance.new("UICorner", gameSearchBox).CornerRadius = UDim.new(0, 5)
     local sbPad = Instance.new("UIPadding", gameSearchBox)
     sbPad.PaddingLeft = UDim.new(0, 7)
 
     local gameResultContainer = Instance.new("Frame", gamePage)
-    gameResultContainer.Size = UDim2.new(1, 0, 0, 128)
+    gameResultContainer.Size = UDim2.new(1, 0, 0, 124)
     gameResultContainer.BackgroundColor3 = Theme.BgCard
     gameResultContainer.BorderSizePixel = 0
     gameResultContainer.Visible = false
@@ -1239,17 +1448,17 @@ local function launchGeneralHub()
 
         if #matched == 0 then
             local emptyLbl = Instance.new("TextLabel", gameResultScroll)
-            emptyLbl.Size = UDim2.new(1, 0, 0, 28)
+            emptyLbl.Size = UDim2.new(1, 0, 0, 26)
             emptyLbl.BackgroundTransparency = 1
             emptyLbl.Text = "Game tidak ditemukan dalam daftar A-Z."
             emptyLbl.TextColor3 = Theme.TextMuted
             emptyLbl.Font = Enum.Font.Gotham
-            emptyLbl.TextSize = 9.2
+            emptyLbl.TextSize = 9
             return
         end
 
-        local rowHeight = 32
-        local totalH = math.clamp((#matched * (rowHeight + 4)) + 10, 44, 148)
+        local rowHeight = 30
+        local totalH = math.clamp((#matched * (rowHeight + 4)) + 10, 42, 142)
         gameResultContainer.Size = UDim2.new(1, 0, 0, totalH)
 
         for _, entry in ipairs(matched) do
@@ -1263,13 +1472,13 @@ local function launchGeneralHub()
 
             local rowBtn = Instance.new("TextButton", row)
             rowBtn.Position = UDim2.new(0, 8, 0, 0)
-            rowBtn.Size = isSelected and UDim2.new(1, -66, 1, 0) or UDim2.new(1, -16, 1, 0)
+            rowBtn.Size = isSelected and UDim2.new(1, -64, 1, 0) or UDim2.new(1, -16, 1, 0)
             rowBtn.BackgroundTransparency = 1
             rowBtn.Text = entry.Name
             rowBtn.TextColor3 = isSelected and Color3.new(1, 1, 1) or Theme.TextPrimary
             rowBtn.TextXAlignment = Enum.TextXAlignment.Left
             rowBtn.Font = isSelected and Enum.Font.GothamBlack or Enum.Font.GothamBold
-            rowBtn.TextSize = 10
+            rowBtn.TextSize = 9.8
 
             rowBtn.MouseButton1Click:Connect(function()
                 selectedGameEntry = entry
@@ -1280,13 +1489,13 @@ local function launchGeneralHub()
 
             if isSelected then
                 local okBtn = Instance.new("TextButton", row)
-                okBtn.Position = UDim2.new(1, -54, 0.5, -11)
-                okBtn.Size = UDim2.new(0, 46, 0, 22)
+                okBtn.Position = UDim2.new(1, -52, 0.5, -10)
+                okBtn.Size = UDim2.new(0, 44, 0, 20)
                 okBtn.BackgroundColor3 = Theme.Success
                 okBtn.Text = "OK"
                 okBtn.TextColor3 = Color3.fromRGB(10, 16, 20)
                 okBtn.Font = Enum.Font.GothamBlack
-                okBtn.TextSize = 10
+                okBtn.TextSize = 9.5
                 Instance.new("UICorner", okBtn).CornerRadius = UDim.new(0, 5)
 
                 okBtn.MouseButton1Click:Connect(function()
@@ -1305,6 +1514,7 @@ local function launchGeneralHub()
     -- PROSEDUR PENUTUPAN & MODAL KONFIRMASI TOMBOL X
     -- ======================================================
     local function shutdownHub()
+        stopHug()
         unloadCurrentGameModule()
         clearGeneralUmumElements(false)
         for _, conn in ipairs(globalConnections) do
@@ -1409,6 +1619,7 @@ local function launchGeneralHub()
         mainFrame.Position = UDim2.new(0.5, -255, 0.5, -170)
     end)
     AddActionButton(settingsPage, "Kembali ke Mode Umum", "Matikan skrip game aktif & pulihkan fitur umum", "UMUM", Theme.Warning, function()
+        stopHug()
         unloadCurrentGameModule()
         buildGeneralUmumUI()
         selectTab("Umum")
@@ -1426,7 +1637,7 @@ local function launchGeneralHub()
     AddInfoBanner(infoPage, "Papma Keuh Hub • Autentikasi aktif dengan perlindungan deteksi otomatis sehingga Anda bebas memilih game secara manual.", Theme.AccentDark, Theme.TextPrimary)
 
     AddSectionHeader(infoPage, "Panduan Penggunaan")
-    AddInfoBanner(infoPage, "1. Tab Umum berisi fitur gerak universal (WalkSpeed, Fly, Inf Jump, Noclip).\n2. Tab Player menampilkan daftar pemain online, jarak, dan avatar.\n3. Tab Game digunakan untuk mencari & memuat skrip game (tekan OK).", Theme.Border, Theme.TextMuted)
+    AddInfoBanner(infoPage, "1. Tab Umum berisi fitur gerak universal (WalkSpeed, Fly, Inf Jump, Noclip).\n2. Tab Player menampilkan daftar pemain, jarak (studs), Teleport, & HUG.\n3. Tab Game digunakan untuk mencari & memuat skrip game (tekan OK).", Theme.Border, Theme.TextMuted)
 
     AddSectionHeader(infoPage, "Pintasan Keyboard")
     AddInfoBanner(infoPage, "[RightShift] : Sembunyikan atau tampilkan GUI\n[F] : Aktifkan / matikan mode terbang", Theme.Border, Theme.TextMuted)
@@ -1460,7 +1671,7 @@ local function showPasswordGate()
     gateStroke.Thickness = 1.1
 
     local gateTop = Instance.new("Frame", gateFrame)
-    gateTop.Size = UDim2.new(1, 0, 0, 32)
+    gateTop.Size = UDim2.new(1, 0, 0, 30)
     gateTop.BackgroundColor3 = Theme.BgSidebar
     gateTop.BorderSizePixel = 0
     Instance.new("UICorner", gateTop).CornerRadius = UDim.new(0, 10)
