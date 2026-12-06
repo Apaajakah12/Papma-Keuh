@@ -135,7 +135,6 @@ local GAME_CATALOG = {
         Aliases = { "Pertarungan Sayap", "88661816960259" },
         File = "games/WingsFight.lua",
     },
-    -- Tambahkan daftar game lain di sini; sistem otomatis mengurutkannya A-Z
 }
 
 table.sort(GAME_CATALOG, function(a, b)
@@ -757,7 +756,6 @@ local function launchGeneralHub()
     local generalNoclip = false
     local customFlyToggleFn = nil
 
-    -- State Anti-Rubberband, Impuls 3-Frame & Anti-Void
     local lastGroundedCFrame = nil
     local lastTrackedAirCFrame = nil
     local lastAirJumpTime = 0
@@ -955,7 +953,6 @@ local function launchGeneralHub()
             return
         end
 
-        -- Pertahankan impuls selama 3 frame fisika agar gravitasi tidak meredam puncak lompatan
         if jumpBoostFramesLeft > 0 and generalInfJump and not generalFlyEnabled and hugTargetPlayer == nil and flingTargetPlayer == nil then
             jumpBoostFramesLeft -= 1
             local curVel = root.AssemblyLinearVelocity
@@ -965,12 +962,10 @@ local function launchGeneralHub()
             lastTrackedAirCFrame = root.CFrame
         end
 
-        -- Rekam pijakan aman saat menyentuh permukaan
         if hum.FloorMaterial ~= Enum.Material.Air and root.AssemblyLinearVelocity.Magnitude < 95 then
             lastGroundedCFrame = root.CFrame
         end
 
-        -- Proteksi Anti-Void otomatis
         local voidY = (workspace.FallenPartsDestroyHeight or -500) + 15
         if root.Position.Y < voidY and lastGroundedCFrame then
             root.AssemblyLinearVelocity = Vector3.zero
@@ -980,7 +975,6 @@ local function launchGeneralHub()
             return
         end
 
-        -- Proteksi Anti-Rubberband saat Infinite Jump aktif di udara
         if generalInfJump and not generalFlyEnabled and hugTargetPlayer == nil and flingTargetPlayer == nil then
             local now = os.clock()
             local isRecentTeleport = (now - lastLegitTeleportTime) < 0.65
@@ -1037,7 +1031,6 @@ local function launchGeneralHub()
     -- ======================================================
     local playerPage = createTabInternal("Player", "👤", 2, false)
 
-    -- Header Ringkas (26px): Pemain Online + Tombol Refresh (🔄)
     local onlineHeaderCard = Instance.new("Frame", playerPage)
     onlineHeaderCard.Size = UDim2.new(1, 0, 0, 26)
     onlineHeaderCard.BackgroundColor3 = Theme.BgCard
@@ -1071,7 +1064,6 @@ local function launchGeneralHub()
     refStroke.Color = Theme.AccentDark
     refStroke.Thickness = 0.8
 
-    -- Baris Cari Pemain Ringkas (26px)
     local playerSearchCard = Instance.new("Frame", playerPage)
     playerSearchCard.Size = UDim2.new(1, 0, 0, 26)
     playerSearchCard.BackgroundColor3 = Theme.BgCard
@@ -1108,7 +1100,6 @@ local function launchGeneralHub()
     playerSearchBtn.TextSize = 10
     Instance.new("UICorner", playerSearchBtn).CornerRadius = UDim.new(0, 5)
 
-    -- Wadah Daftar Pemain
     local playerListHolder = Instance.new("Frame", playerPage)
     playerListHolder.Size = UDim2.new(1, 0, 0, 0)
     playerListHolder.AutomaticSize = Enum.AutomaticSize.Y
@@ -1119,7 +1110,6 @@ local function launchGeneralHub()
     playerListLayout.Padding = UDim.new(0, 4)
     playerListLayout.SortOrder = Enum.SortOrder.LayoutOrder
 
-    -- Sistem State & Anti-Bug untuk Teleport, HUG & FLING
     local trackedPlayerRows = {}
     local expandedPlayerUserId = nil
     local hugHeartbeatConn = nil
@@ -1519,7 +1509,6 @@ local function launchGeneralHub()
                     triBtn.TextSize = 9
                     Instance.new("UICorner", triBtn).CornerRadius = UDim.new(0, 4)
 
-                    -- Panel 3 Aksi Sejajar: TELEPORT | HUG | FLING
                     local actionRow = Instance.new("Frame", card)
                     actionRow.Position = UDim2.new(0, 6, 0, 39)
                     actionRow.Size = UDim2.new(1, -12, 0, 23)
@@ -1907,7 +1896,7 @@ local function launchGeneralHub()
     gameSearchBox.Position = UDim2.new(0, 10, 0, 34)
     gameSearchBox.Size = UDim2.new(1, -20, 0, 20)
     gameSearchBox.BackgroundColor3 = Theme.BgInput
-    gameSearchBox.PlaceholderText = "Ketik nama game (contoh: Violence)..."
+    gameSearchBox.PlaceholderText = "Ketik nama game (contoh: Wings Fight)..."
     gameSearchBox.Text = ""
     gameSearchBox.TextColor3 = Theme.TextPrimary
     gameSearchBox.PlaceholderColor3 = Theme.TextMuted
@@ -1943,7 +1932,7 @@ local function launchGeneralHub()
 
     local selectedGameEntry = nil
 
-    local function 
+    local function renderGameSearchList()
         for _, child in ipairs(gameResultScroll:GetChildren()) do
             if child:IsA("Frame") or child:IsA("TextLabel") then
                 child:Destroy()
@@ -1961,7 +1950,7 @@ local function launchGeneralHub()
 
         gameResultContainer.Visible = true
 
-       local matched = {}
+        local matched = {}
         for _, entry in ipairs(GAME_CATALOG) do
             local isMatch = entry.Name:lower():find(query, 1, true) ~= nil
             if not isMatch and type(entry.Aliases) == "table" then
@@ -1976,6 +1965,7 @@ local function launchGeneralHub()
                 table.insert(matched, entry)
             end
         end
+
         table.sort(matched, function(a, b)
             return a.Name:lower() < b.Name:lower()
         end)
