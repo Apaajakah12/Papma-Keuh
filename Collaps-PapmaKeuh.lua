@@ -1943,7 +1943,7 @@ local function launchGeneralHub()
 
     local selectedGameEntry = nil
 
-    local function renderGameSearchList()
+    local function 
         for _, child in ipairs(gameResultScroll:GetChildren()) do
             if child:IsA("Frame") or child:IsA("TextLabel") then
                 child:Destroy()
@@ -1961,9 +1961,18 @@ local function launchGeneralHub()
 
         gameResultContainer.Visible = true
 
-        local matched = {}
+       local matched = {}
         for _, entry in ipairs(GAME_CATALOG) do
-            if entry.Name:lower():find(query, 1, true) then
+            local isMatch = entry.Name:lower():find(query, 1, true) ~= nil
+            if not isMatch and type(entry.Aliases) == "table" then
+                for _, alias in ipairs(entry.Aliases) do
+                    if tostring(alias):lower():find(query, 1, true) then
+                        isMatch = true
+                        break
+                    end
+                end
+            end
+            if isMatch then
                 table.insert(matched, entry)
             end
         end
