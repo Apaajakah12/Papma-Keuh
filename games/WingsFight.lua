@@ -1,12 +1,11 @@
 --[[
     ==========================================================
     PAPMA KEUH MODULE — WINGS FIGHT (PLACE ID: 88661816960259)
-    1. ESP Minimalis : Nama Player Aktif (Teks Biru, Nama Saja)
-                       & Nama Bot diakhiri dengan (BOT)
-    2. Auto-Hit      : Jarak dekat & jauh selama target terdeteksi
-                       (tanpa harus pas pada lingkaran bulat lead)
-    3. Autoplay Bot  : Pilot AI otomatis (kejar, tembak, break-off,
-                       hindari pilar batu laut & permukaan air)
+    Fokus Fitur:
+    1. AutoShoot : Deteksi pesawat musuh, kalkulasi titik lead
+                   balistik, auto-aim halus & tahan tembak LMB
+    2. ESP Plane : Highlight badan pesawat + label nama Player
+                   (teks biru) & nama Bot diakhiri dengan (BOT)
     ==========================================================
 ]]
 
@@ -17,90 +16,129 @@ return function(ctx)
     local CoreGui = game:GetService("CoreGui")
 
     local player = ctx.Player or Players.LocalPlayer
-    local Utils = ctx.Utils
-
-    -- Nonaktifkan gerak darat tab Umum agar tidak bentrok dengan fisika pesawat
-    if ctx.Profile then
-        ctx.Profile.IncludeBasic = false
-    end
 
     -- ======================================================
     -- KONFIGURASI STATE FITUR
     -- ======================================================
     local state = {
-        EspEnabled = true,
-        AutoHitEnabled = false,
-        AutoPlayEnabled = false,
+        AutoShootEnabled = false,
+        AutoAimLead = true,
         TeamCheck = true,
-        MaxRange = 12000,
-        BulletSpeed = 950,
-        FlightSpeed = 165,
-        TurnSmoothness = 0.085,
-        MinAltitude = 140,
+        MaxRange = 8500,
+        LockFovDegrees = 75,
+        BulletSpeed = 1050,
+        AimSmoothness = 0.35,
+
+        EspEnabled = true,
+        EspHighlight = true,
+        EspShowDistance = true,
     }
 
-    local COLOR_PLAYER_BLUE = Color3.fromRGB(30, 165, 255)
-    local COLOR_BOT_TEXT    = Color3.fromRGB(255, 180, 60)
+    local COLOR_PLAYER_BLUE = Color3.fromRGB(35, 175, 255)
+    local COLOR_BOT_ORANGE  = Color3.fromRGB(255, 180, 60)
 
-    local lastFireTick = 0
-    local breakOffUntil = 0
-    local breakOffSide = 1
+    local isFiringHeld = false
+    local currentTargetEntity = nil
+    local currentLeadPoint = nil
 
     -- ======================================================
-    -- PEMBUATAN TAB PADA PAPMA KEUH HUB (WINGS FIGHT)
+    -- KONTROL TEMBAK AMAN (HOLD / RELEASE LMB)
+    -- ======================================================
+    local function setPrimaryFire(shouldFire)
+        if shouldFire == isFiringHeld then
+            return
+        end
+        isFiringHeld = shouldFire
+
+        if shouldFire then
+            if type(mouse1press) == "function" then
+                pcall(mouse1press)
+            end
+            pcall(function()
+                local vim = game:GetService("VirtualInputManager")
+                local cam = Workspace.CurrentCamera
+                local cx = cam and (cam.ViewportSize.X * 0.5) or 0
+                local cy = cam and (cam.ViewportSize.Y * 0.5) or 0
+                vim:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
+            end)
+        else
+            if type(mouse1release) == "function" then
+                pcall(mouse1release)
+            end
+            pcall(function()
+                local vim = game:GetService("VirtualInputManager")
+                local cam = Workspace.CurrentCamera
+                local cx = cam and (cam.ViewportSize.X * 0.5) or 0
+                local cy = cam and (cam.ViewportSize.Y * 0.5) or 0
+                vim:SendMouseButtonEvent(cx, cy, 0, false, game, 0)
+            end)
+        end
+    end
+
+    -- ======================================================
+    -- PEMBUATAN TAB MENU PADA PAPMA KEUH HUB
     -- ======================================================
     local page = ctx.CreateTab("Wings Fight", "✈️", 10)
 
     ctx.AddInfoBanner(
         page,
-        "Modul Wings Fight Aktif • Auto-Hit bebas area bulat & ESP Nama Player/Bot.",
+        "Wings Fight • AutoShoot (Prediksi Lead + LMB) & ESP Plane Aktif.",
         ctx.Theme.AccentDark,
         ctx.Theme.Accent
     )
 
-    ctx.AddSectionHeader(page, "Utama (Bot & Combat)")
+    ctx.AddSectionHeader(page, "AutoShoot")
 
-    ctx.AddToggle(page, "Autoplay Seperti Bot", "Pilot otomatis mengejar, hindari batu laut & menyerang musuh", false, function(v)
-        state.AutoPlayEnabled = v
-        breakOffUntil = 0
+    ctx.AddToggle(page, "AutoShoot", "Otomatis menembak saat pesawat musuh terdeteksi", false, function(v)
+        state.AutoShootEnabled = v
+        if not v then
+            setPrimaryFire(false)
+        end
     end)
 
-    ctx.AddToggle(page, "Auto-Hit (Dekat & Jauh)", "Otomatis kunci & tembak target terdeteksi tanpa perlu pas lingkaran", false, function(v)
-        state.AutoHitEnabled = v
+    ctx.AddToggle(page, "Auto-Aim ke Titik Lead", "Arahkan bidikan ke jalur terbang musuh saat AutoShoot aktif", true, function(v)
+        state.AutoAimLead = v
     end)
 
-    ctx.AddToggle(page, "ESP Nama Player & Bot", "Player aktif teks biru (nama saja) & Bot berakhiran (BOT)", true, function(v)
-        state.EspEnabled = v
-    end)
-
-    ctx.AddToggle(page, "Filter Rekan Tim (Team Check)", "Abaikan pemain/bot yang berada di tim yang sama", true, function(v)
+    ctx.AddToggle(page, "Filter Rekan Tim (Team Check)", "Jangan tembak pemain/bot yang berada di tim yang sama", true, function(v)
         state.TeamCheck = v
     end)
 
-    ctx.AddSectionHeader(page, "Kalibrasi Jarak & Pesawat")
-
-    ctx.AddSlider(page, "Jarak Deteksi Auto-Hit", 1000, 20000, 12000, "STUDS", function(v)
+    ctx.AddSlider(page, "Jarak Deteksi AutoShoot", 500, 15000, 8500, "STUDS", function(v)
         state.MaxRange = v
     end)
 
-    ctx.AddSlider(page, "Prediksi Kecepatan Peluru", 300, 2500, 950, "SPD", function(v)
+    ctx.AddSlider(page, "Sudut Kunci Target (FOV)", 15, 180, 75, "DEG", function(v)
+        state.LockFovDegrees = v
+    end)
+
+    ctx.AddSlider(page, "Kalibrasi Kecepatan Peluru", 300, 2500, 1050, "SPD", function(v)
         state.BulletSpeed = v
     end)
 
-    ctx.AddSlider(page, "Kecepatan Jelajah Bot", 80, 320, 165, "SPD", function(v)
-        state.FlightSpeed = v
+    ctx.AddSectionHeader(page, "ESP Plane")
+
+    ctx.AddToggle(page, "ESP Plane", "Tampilkan penanda nama pesawat Player (Biru) & Bot (BOT)", true, function(v)
+        state.EspEnabled = v
+    end)
+
+    ctx.AddToggle(page, "Highlight Badan Pesawat", "Sorot siluet pesawat tembus awan dan pilar batu", true, function(v)
+        state.EspHighlight = v
+    end)
+
+    ctx.AddToggle(page, "Tampilkan Jarak Pesawat", "Tampilkan jarak dalam studs di sebelah nama pesawat", true, function(v)
+        state.EspShowDistance = v
     end)
 
     -- ======================================================
-    -- DETEKSI PESAWAT LOKAL & ENTITAS PLAYER / BOT
+    -- PEMETAAN PESAWAT LOKAL, PLAYER & AI BOT
     -- ======================================================
-    local function getLocalAircraftAndRoot()
-        local char = player.Character
-        if not char then return nil, nil end
+    local function resolveAircraftFromCharacter(char)
+        if not char or not char.Parent then
+            return nil, nil
+        end
 
         local hum = char:FindFirstChildOfClass("Humanoid")
-        local charRoot = char:FindFirstChild("HumanoidRootPart")
-
         if hum and hum.SeatPart then
             local seat = hum.SeatPart
             local model = seat:FindFirstAncestorOfClass("Model")
@@ -113,33 +151,24 @@ return function(ctx)
                 end
             end
             if model and model ~= char then
-                local primary = model.PrimaryPart or seat
-                return model, primary
-            end
-            return seat.Parent, seat
-        end
-
-        return char, charRoot
-    end
-
-    local function findAircraftForCharacter(char)
-        if not char then return nil, nil end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if hum and hum.SeatPart then
-            local seat = hum.SeatPart
-            local model = seat:FindFirstAncestorOfClass("Model")
-            if model and model ~= char then
-                local root = model.PrimaryPart or seat
+                local root = model.PrimaryPart
+                    or model:FindFirstChild("Engine")
+                    or model:FindFirstChild("Fuselage")
+                    or model:FindFirstChild("Body")
+                    or seat
                 return model, root
             end
             return seat.Parent, seat
         end
-        local root = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
-        return char, root
+
+        local charRoot = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+        return char, charRoot
     end
 
-    local function isModelAlive(model, hum)
-        if not model or not model.Parent then return false end
+    local function isUnitAlive(model, hum)
+        if not model or not model.Parent then
+            return false
+        end
         if hum then
             return hum.Health > 0
         end
@@ -147,14 +176,14 @@ return function(ctx)
         if type(attrHp) == "number" then
             return attrHp > 0
         end
-        local valObj = model:FindFirstChild("Health") or model:FindFirstChild("HP")
-        if valObj and valObj:IsA("NumberValue") then
-            return valObj.Value > 0
+        local valHp = model:FindFirstChild("Health") or model:FindFirstChild("HP")
+        if valHp and valHp:IsA("NumberValue") then
+            return valHp.Value > 0
         end
         return true
     end
 
-    local function formatBotName(rawName)
+    local function formatBotLabel(rawName)
         local clean = tostring(rawName or "AI"):match("^%s*(.-)%s*$")
         if clean == "" then
             clean = "Pilot"
@@ -163,33 +192,34 @@ return function(ctx)
         return clean .. " (BOT)"
     end
 
-    local function collectActiveEntities()
-        local entities = {}
-        local seenModels = {}
-        local localPlane, localRoot = getLocalAircraftAndRoot()
-        if localPlane then seenModels[localPlane] = true end
-        if player.Character then seenModels[player.Character] = true end
+    local function collectPlanes()
+        local planeList = {}
+        local ignoredModels = {}
 
-        -- 1. Kumpulkan seluruh Player Aktif
+        local localPlane, localRoot = resolveAircraftFromCharacter(player.Character)
+        if localPlane then ignoredModels[localPlane] = true end
+        if player.Character then ignoredModels[player.Character] = true end
+
+        -- 1. Petakan semua Player Aktif beserta pesawat yang dikemudikannya
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr ~= player then
                 local char = plr.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
-                if char and isModelAlive(char, hum) then
-                    local unitModel, unitRoot = findAircraftForCharacter(char)
-                    if unitModel then seenModels[unitModel] = true end
-                    seenModels[char] = true
-
-                    local sameTeam = state.TeamCheck
-                        and (player.Team ~= nil)
-                        and (plr.Team ~= nil)
-                        and (plr.Team == player.Team)
+                if char and isUnitAlive(char, hum) then
+                    local unitModel, unitRoot = resolveAircraftFromCharacter(char)
+                    if unitModel then ignoredModels[unitModel] = true end
+                    ignoredModels[char] = true
 
                     if unitRoot and unitRoot.Parent then
-                        local rawName = (plr.DisplayName and #plr.DisplayName > 0) and plr.DisplayName or plr.Name
-                        table.insert(entities, {
+                        local sameTeam = state.TeamCheck
+                            and (player.Team ~= nil)
+                            and (plr.Team ~= nil)
+                            and (plr.Team == player.Team)
+
+                        local pName = (plr.DisplayName and #plr.DisplayName > 0) and plr.DisplayName or plr.Name
+                        table.insert(planeList, {
                             Key = "PLR_" .. tostring(plr.UserId),
-                            DisplayName = rawName,
+                            Name = pName,
                             IsBot = false,
                             SameTeam = sameTeam,
                             Model = unitModel or char,
@@ -200,45 +230,51 @@ return function(ctx)
             end
         end
 
-        -- 2. Kumpulkan seluruh AI Bot (NPC / Pesawat Bot non-Player)
-        local function scanContainerForBots(container, depth)
-            if not container or depth > 3 then return end
+        -- 2. Pindai pesawat Bot AI (model pesawat/NPC tanpa pemain sungguhan)
+        local function scanForBotPlanes(container, depth)
+            if not container or depth > 3 then
+                return
+            end
             for _, child in ipairs(container:GetChildren()) do
-                if child:IsA("Model") and not seenModels[child] then
+                if child:IsA("Model") and not ignoredModels[child] then
                     local hum = child:FindFirstChildOfClass("Humanoid")
-                    local seat = child:FindFirstChildWhichIsA("VehicleSeat", true) or child:FindFirstChildWhichIsA("Seat", true)
-                    local hasBotTag = child:GetAttribute("IsBot") == true
+                    local seat = child:FindFirstChildWhichIsA("VehicleSeat", true)
+                        or child:FindFirstChildWhichIsA("Seat", true)
+                    local lowerName = child.Name:lower()
+                    local hasBotHint = child:GetAttribute("IsBot") == true
                         or child:GetAttribute("Bot") == true
-                        or (child.Name:lower():find("bot", 1, true) ~= nil)
-                        or (child.Name:lower():find("ai", 1, true) ~= nil)
+                        or (lowerName:find("bot", 1, true) ~= nil)
+                        or (lowerName:find("ai", 1, true) ~= nil)
 
-                    local isCombatUnit = (hum ~= nil) or (seat ~= nil) or hasBotTag
-                    if isCombatUnit and isModelAlive(child, hum) then
-                        local occupiedByRealPlayer = false
+                    local isPlaneOrNpc = (seat ~= nil) or (hum ~= nil) or hasBotHint
+                    if isPlaneOrNpc and isUnitAlive(child, hum) then
+                        local hasRealDriver = false
                         for _, plr in ipairs(Players:GetPlayers()) do
                             if plr.Character and plr.Character:IsDescendantOf(child) then
-                                occupiedByRealPlayer = true
+                                hasRealDriver = true
                                 break
                             end
                         end
 
-                        if not occupiedByRealPlayer then
+                        if not hasRealDriver then
                             local root = child.PrimaryPart
                                 or child:FindFirstChild("HumanoidRootPart")
+                                or child:FindFirstChild("Engine")
+                                or child:FindFirstChild("Body")
                                 or seat
                                 or child:FindFirstChildWhichIsA("BasePart")
 
-                            if root then
-                                seenModels[child] = true
+                            if root and root.Parent then
+                                ignoredModels[child] = true
                                 local botTeam = child:GetAttribute("Team")
                                 local sameTeam = state.TeamCheck
                                     and (player.Team ~= nil)
                                     and (botTeam ~= nil)
                                     and (tostring(botTeam) == tostring(player.Team.Name))
 
-                                table.insert(entities, {
+                                table.insert(planeList, {
                                     Key = "BOT_" .. tostring(child:GetDebugId()),
-                                    DisplayName = formatBotName(child.Name),
+                                    Name = formatBotLabel(child.Name),
                                     IsBot = true,
                                     SameTeam = sameTeam,
                                     Model = child,
@@ -247,192 +283,203 @@ return function(ctx)
                             end
                         end
                     else
-                        scanContainerForBots(child, depth + 1)
+                        scanForBotPlanes(child, depth + 1)
                     end
                 elseif child:IsA("Folder") then
-                    scanContainerForBots(child, depth + 1)
+                    scanForBotPlanes(child, depth + 1)
                 end
             end
         end
 
-        scanContainerForBots(Workspace, 1)
-        return entities, localPlane, localRoot
+        scanForBotPlanes(Workspace, 1)
+        return planeList, localPlane, localRoot
     end
 
     -- ======================================================
-    -- SISTEM ESP MINIMALIS (NAMA SAJA: PLAYER BIRU & BOT)
+    -- SISTEM ESP PLANE (HIGHLIGHT + NAMA BIRU / BOT)
     -- ======================================================
-    local espFolder = Instance.new("Folder")
-    espFolder.Name = "PK_WingsFight_ESP"
-    local okEspParent = pcall(function() espFolder.Parent = CoreGui end)
-    if not okEspParent or not espFolder.Parent then
-        espFolder.Parent = player:WaitForChild("PlayerGui")
+    local espContainer = Instance.new("Folder")
+    espContainer.Name = "PK_WingsFight_EspPlane"
+    local okParent = pcall(function() espContainer.Parent = CoreGui end)
+    if not okParent or not espContainer.Parent then
+        espContainer.Parent = player:WaitForChild("PlayerGui")
     end
 
-    local espCache = {}
+    local espEntries = {}
 
-    local function removeEspEntry(key)
-        local gui = espCache[key]
-        if gui then
-            pcall(function() gui:Destroy() end)
-            espCache[key] = nil
+    local function destroyEspEntry(key)
+        local entry = espEntries[key]
+        if entry then
+            if entry.Billboard then pcall(function() entry.Billboard:Destroy() end) end
+            if entry.Highlight then pcall(function() entry.Highlight:Destroy() end) end
+            espEntries[key] = nil
         end
     end
 
-    local function updateEspVisuals(entities)
+    local function renderEspPlanes(planes, localRoot)
         if not state.EspEnabled then
-            for k in pairs(espCache) do
-                removeEspEntry(k)
+            for key in pairs(espEntries) do
+                destroyEspEntry(key)
             end
             return
         end
 
-        local activeKeys = {}
-        for _, ent in ipairs(entities) do
-            if ent.Root and ent.Root.Parent then
-                activeKeys[ent.Key] = true
-                local billboard = espCache[ent.Key]
-                if not billboard or not billboard.Parent then
-                    billboard = Instance.new("BillboardGui")
-                    billboard.Name = ent.Key
-                    billboard.AlwaysOnTop = true
-                    billboard.MaxDistance = math.huge
-                    billboard.Size = UDim2.new(0, 200, 0, 22)
-                    billboard.StudsOffset = Vector3.new(0, 5, 0)
-                    billboard.ResetOnSpawn = false
-                    billboard.Parent = espFolder
+        local validKeys = {}
+        local myPos = (localRoot and localRoot.Parent) and localRoot.Position or nil
 
-                    local nameLbl = Instance.new("TextLabel", billboard)
-                    nameLbl.Name = "NameLabel"
-                    nameLbl.Size = UDim2.new(1, 0, 1, 0)
-                    nameLbl.BackgroundTransparency = 1
-                    nameLbl.Font = Enum.Font.GothamBold
-                    nameLbl.TextSize = 12
-                    nameLbl.TextStrokeTransparency = 0.25
-                    nameLbl.TextStrokeColor3 = Color3.fromRGB(6, 10, 16)
+        for _, unit in ipairs(planes) do
+            if unit.Root and unit.Root.Parent and unit.Model and unit.Model.Parent then
+                validKeys[unit.Key] = true
+                local entry = espEntries[unit.Key]
 
-                    espCache[ent.Key] = billboard
+                if not entry then
+                    local bb = Instance.new("BillboardGui")
+                    bb.Name = unit.Key .. "_Tag"
+                    bb.AlwaysOnTop = true
+                    bb.MaxDistance = math.huge
+                    bb.Size = UDim2.new(0, 220, 0, 24)
+                    bb.StudsOffset = Vector3.new(0, 6, 0)
+                    bb.ResetOnSpawn = false
+                    bb.Parent = espContainer
+
+                    local lbl = Instance.new("TextLabel", bb)
+                    lbl.Name = "PlaneLabel"
+                    lbl.Size = UDim2.new(1, 0, 1, 0)
+                    lbl.BackgroundTransparency = 1
+                    lbl.Font = Enum.Font.GothamBold
+                    lbl.TextSize = 12
+                    lbl.TextStrokeTransparency = 0.25
+                    lbl.TextStrokeColor3 = Color3.fromRGB(6, 10, 16)
+
+                    local hl = Instance.new("Highlight")
+                    hl.Name = unit.Key .. "_Chams"
+                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                    hl.FillTransparency = 0.72
+                    hl.OutlineTransparency = 0.1
+                    hl.Parent = espContainer
+
+                    entry = {
+                        Billboard = bb,
+                        Label = lbl,
+                        Highlight = hl,
+                    }
+                    espEntries[unit.Key] = entry
                 end
 
-                billboard.Adornee = ent.Root
-                local lbl = billboard:FindFirstChild("NameLabel")
-                if lbl then
-                    lbl.Text = ent.DisplayName
-                    lbl.TextColor3 = ent.IsBot and COLOR_BOT_TEXT or COLOR_PLAYER_BLUE
+                local themeColor = unit.IsBot and COLOR_BOT_ORANGE or COLOR_PLAYER_BLUE
+
+                entry.Billboard.Adornee = unit.Root
+                if state.EspShowDistance and myPos then
+                    local dist = math.floor((unit.Root.Position - myPos).Magnitude + 0.5)
+                    entry.Label.Text = string.format("%s [%dm]", unit.Name, dist)
+                else
+                    entry.Label.Text = unit.Name
                 end
+                entry.Label.TextColor3 = themeColor
+
+                entry.Highlight.Enabled = state.EspHighlight
+                entry.Highlight.Adornee = unit.Model
+                entry.Highlight.FillColor = themeColor
+                entry.Highlight.OutlineColor = themeColor
             end
         end
 
-        for k in pairs(espCache) do
-            if not activeKeys[k] then
-                removeEspEntry(k)
+        for key in pairs(espEntries) do
+            if not validKeys[key] then
+                destroyEspEntry(key)
             end
         end
     end
 
     -- ======================================================
-    -- KALKULASI TARGET TERBAIK & TITIK LEAD BALISTIK
+    -- PEMILIHAN TARGET & PREDIKSI BALISTIK AUTOSHOOT
     -- ======================================================
-    local currentLockedTarget = nil
-    local currentLeadPosition = nil
-
-    local function computeLeadPosition(shooterPos, targetRoot)
-        local targetPos = targetRoot.Position
-        local targetVel = targetRoot.AssemblyLinearVelocity
-        local dist = (targetPos - shooterPos).Magnitude
-        local travelTime = dist / math.max(150, state.BulletSpeed)
-        return targetPos + (targetVel * travelTime), dist
+    local function getLeadPosition(originPos, targetRoot)
+        local tPos = targetRoot.Position
+        local tVel = Vector3.zero
+        pcall(function()
+            tVel = targetRoot.AssemblyLinearVelocity
+        end)
+        local distance = (tPos - originPos).Magnitude
+        local bulletTime = distance / math.max(150, state.BulletSpeed)
+        return tPos + (tVel * bulletTime), distance
     end
 
-    local function selectBestEnemy(entities, localRoot)
-        if not localRoot then return nil, nil, math.huge end
-        local bestEnt = nil
-        local bestLead = nil
-        local bestScore = math.huge
-        local myPos = localRoot.Position
+    local function findBestTarget(planes, localRoot)
         local cam = Workspace.CurrentCamera
-        local camLook = cam and cam.CFrame.LookVector or localRoot.CFrame.LookVector
+        if not cam then
+            return nil, nil
+        end
 
-        for _, ent in ipairs(entities) do
-            if not ent.SameTeam and ent.Root and ent.Root.Parent then
-                local leadPos, dist = computeLeadPosition(myPos, ent.Root)
+        local originPos = (localRoot and localRoot.Parent) and localRoot.Position or cam.CFrame.Position
+        local camPos = cam.CFrame.Position
+        local camLook = cam.CFrame.LookVector
+        local minCosAngle = math.cos(math.rad(math.clamp(state.LockFovDegrees * 0.5, 5, 180)))
+
+        local chosenUnit = nil
+        local chosenLead = nil
+        local bestScore = math.huge
+
+        for _, unit in ipairs(planes) do
+            if not unit.SameTeam and unit.Root and unit.Root.Parent then
+                local leadPos, dist = getLeadPosition(originPos, unit.Root)
                 if dist <= state.MaxRange then
-                    local dirToTarget = (leadPos - myPos).Unit
-                    local anglePenalty = (1 - math.clamp(camLook:Dot(dirToTarget), -1, 1)) * 450
-                    local score = dist + anglePenalty
-                    if score < bestScore then
-                        bestScore = score
-                        bestEnt = ent
-                        bestLead = leadPos
+                    local toLead = (leadPos - camPos)
+                    if toLead.Magnitude > 0.1 then
+                        local dot = camLook:Dot(toLead.Unit)
+                        if state.LockFovDegrees >= 180 or dot >= minCosAngle then
+                            local angleWeight = (1 - math.clamp(dot, -1, 1)) * 1200
+                            local score = dist + angleWeight
+                            if score < bestScore then
+                                bestScore = score
+                                chosenUnit = unit
+                                chosenLead = leadPos
+                            end
+                        end
                     end
                 end
             end
         end
 
-        local finalDist = bestEnt and (bestEnt.Root.Position - myPos).Magnitude or math.huge
-        return bestEnt, bestLead, finalDist
+        return chosenUnit, chosenLead
     end
 
-    -- ======================================================
-    -- SENSOR PENGHINDAR PILAR BATU LAUT (AUTOPLAY OBSTACLE GUARD)
-    -- ======================================================
-    local rayParams = RaycastParams.new()
-    rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    rayParams.IgnoreWater = false
-
-    local function checkForwardObstacle(localPlane, localRoot)
-        local filter = {}
-        if localPlane then table.insert(filter, localPlane) end
-        if player.Character then table.insert(filter, player.Character) end
-        rayParams.FilterDescendantsInstances = filter
-
-        local origin = localRoot.Position
-        local forward = localRoot.CFrame.LookVector
-        local right = localRoot.CFrame.RightVector
-
-        local hitCenter = Workspace:Raycast(origin, forward * 240, rayParams)
-        if hitCenter and hitCenter.Instance and hitCenter.Instance.CanCollide then
-            local hitLeft = Workspace:Raycast(origin, (forward - right * 0.45).Unit * 220, rayParams)
-            local hitRight = Workspace:Raycast(origin, (forward + right * 0.45).Unit * 220, rayParams)
-            local turnDir = (not hitRight) and right or ((not hitLeft) and -right or Vector3.new(0, 1, 0))
-            return (forward * 0.45 + turnDir * 0.75 + Vector3.new(0, 0.4, 0)).Unit
-        end
-        return nil
-    end
-
-    -- ======================================================
-    -- MAGNETISASI PROYEKTIL JARAK JAUH (AUTO-HIT HELPER)
-    -- ======================================================
-    ctx.TrackConnection(Workspace.DescendantAdded:Connect(function(inst)
-        if not state.AutoHitEnabled or not currentLockedTarget or not currentLockedTarget.Root then
+    -- Koreksi lintasan peluru fisik saat AutoShoot aktif
+    ctx.TrackConnection(Workspace.DescendantAdded:Connect(function(obj)
+        if not state.AutoShootEnabled or not currentTargetEntity or not currentTargetEntity.Root then
             return
         end
-        if not inst:IsA("BasePart") then return end
+        if not obj:IsA("BasePart") then
+            return
+        end
 
-        local lowerName = inst.Name:lower()
-        local isProjectile = lowerName:find("bullet", 1, true)
-            or lowerName:find("shell", 1, true)
-            or lowerName:find("proj", 1, true)
-            or lowerName:find("tracer", 1, true)
-            or lowerName:find("rocket", 1, true)
-            or lowerName:find("missile", 1, true)
+        local nameLower = obj.Name:lower()
+        local isBullet = nameLower:find("bullet", 1, true)
+            or nameLower:find("shell", 1, true)
+            or nameLower:find("tracer", 1, true)
+            or nameLower:find("proj", 1, true)
 
-        if not isProjectile then return end
+        if not isBullet then
+            return
+        end
 
         task.defer(function()
-            if not inst or not inst.Parent then return end
-            local _, localRoot = getLocalAircraftAndRoot()
+            if not obj or not obj.Parent then return end
+            local _, localRoot = resolveAircraftFromCharacter(player.Character)
             if not localRoot then return end
 
-            if (inst.Position - localRoot.Position).Magnitude <= 85 then
-                local tRoot = currentLockedTarget.Root
+            if (obj.Position - localRoot.Position).Magnitude <= 90 then
+                local tRoot = currentTargetEntity and currentTargetEntity.Root
                 if tRoot and tRoot.Parent then
-                    local aimPoint = tRoot.Position + (tRoot.AssemblyLinearVelocity * 0.03)
-                    local dir = (aimPoint - inst.Position)
+                    local targetPos = currentLeadPoint or tRoot.Position
+                    local dir = targetPos - obj.Position
                     if dir.Magnitude > 0.1 then
-                        local speed = math.max(inst.AssemblyLinearVelocity.Magnitude, state.BulletSpeed)
-                        inst.CFrame = CFrame.new(inst.Position, aimPoint)
-                        inst.AssemblyLinearVelocity = dir.Unit * speed
+                        local spd = state.BulletSpeed
+                        pcall(function()
+                            spd = math.max(obj.AssemblyLinearVelocity.Magnitude, state.BulletSpeed)
+                            obj.CFrame = CFrame.new(obj.Position, targetPos)
+                            obj.AssemblyLinearVelocity = dir.Unit * spd
+                        end)
                     end
                 end
             end
@@ -440,117 +487,60 @@ return function(ctx)
     end))
 
     -- ======================================================
-    -- LOOP UTAMA: ESP, AUTO-HIT & AUTOPLAY SEPERTI BOT
+    -- LOOP UTAMA: ESP PLANE & AUTOSHOOT
     -- ======================================================
-    local espTimer = 0
-    ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
-        local entities, localPlane, localRoot = collectActiveEntities()
+    local espRefreshTimer = 0
+    ctx.TrackConnection(RunService.RenderStepped:Connect(function(dt)
+        local planes, _, localRoot = collectPlanes()
 
-        -- 1. Pembaruan ESP Nama Player & Bot
-        espTimer += dt
-        if espTimer >= 0.15 then
-            espTimer = 0
-            updateEspVisuals(entities)
+        -- 1. Pembaruan ESP Plane
+        espRefreshTimer += dt
+        if espRefreshTimer >= 0.1 then
+            espRefreshTimer = 0
+            renderEspPlanes(planes, localRoot)
         end
 
-        if not localRoot or not localRoot.Parent then
-            currentLockedTarget = nil
-            currentLeadPosition = nil
+        -- 2. Eksekusi AutoShoot
+        if not state.AutoShootEnabled then
+            currentTargetEntity = nil
+            currentLeadPoint = nil
+            if isFiringHeld then
+                setPrimaryFire(false)
+            end
             return
         end
 
-        -- 2. Kunci Target Terdeteksi (Dekat maupun Jauh)
-        local targetEnt, leadPos, targetDist = selectBestEnemy(entities, localRoot)
-        currentLockedTarget = targetEnt
-        currentLeadPosition = leadPos
+        local targetUnit, leadPos = findBestTarget(planes, localRoot)
+        currentTargetEntity = targetUnit
+        currentLeadPoint = leadPos
 
-        local cam = Workspace.CurrentCamera
-
-        -- 3. Autoplay Seperti Bot (Manuver Terbang, Hindari Pilar Batu & Kejar Target)
-        if state.AutoPlayEnabled and localPlane then
-            local now = os.clock()
-            local curPos = localRoot.Position
-            local avoidDir = checkForwardObstacle(localPlane, localRoot)
-            local desiredLook
-
-            if avoidDir then
-                desiredLook = avoidDir
-            elseif curPos.Y < state.MinAltitude then
-                local flatDir = Vector3.new(localRoot.CFrame.LookVector.X, 0, localRoot.CFrame.LookVector.Z)
-                if flatDir.Magnitude < 0.05 then flatDir = Vector3.new(0, 0, -1) end
-                desiredLook = (flatDir.Unit + Vector3.new(0, 0.55, 0)).Unit
-            elseif targetEnt and leadPos then
-                if targetDist < 260 and now > breakOffUntil then
-                    breakOffUntil = now + 1.55
-                    breakOffSide = -breakOffSide
-                end
-
-                if now < breakOffUntil then
-                    local evadePoint = curPos
-                        + (localRoot.CFrame.RightVector * (150 * breakOffSide))
-                        + Vector3.new(0, 75, 0)
-                        + (localRoot.CFrame.LookVector * 120)
-                    desiredLook = (evadePoint - curPos).Unit
-                else
-                    desiredLook = (leadPos - curPos).Unit
-                end
-            else
-                local angle = now * 0.45
-                local patrolTarget = Vector3.new(math.cos(angle) * 650, math.max(state.MinAltitude + 180, curPos.Y), math.sin(angle) * 650)
-                desiredLook = (patrolTarget - curPos).Unit
-            end
-
-            if desiredLook and desiredLook.Magnitude > 0.01 then
-                local targetCFrame = CFrame.lookAt(curPos, curPos + desiredLook)
-                local smoothAlpha = math.clamp(state.TurnSmoothness * (dt * 60), 0.02, 0.35)
-                local nextCFrame = localRoot.CFrame:Lerp(targetCFrame, smoothAlpha)
-
-                localRoot.CFrame = nextCFrame
-                localRoot.AssemblyLinearVelocity = nextCFrame.LookVector * state.FlightSpeed
-                localRoot.AssemblyAngularVelocity = Vector3.zero
-
+        if targetUnit and leadPos then
+            if state.AutoAimLead then
+                local cam = Workspace.CurrentCamera
                 if cam then
-                    local camOffset = (-nextCFrame.LookVector * 28) + Vector3.new(0, 7, 0)
-                    cam.CFrame = CFrame.lookAt(curPos + camOffset, curPos + (nextCFrame.LookVector * 120))
+                    local camPos = cam.CFrame.Position
+                    local desiredCf = CFrame.lookAt(camPos, leadPos)
+                    cam.CFrame = cam.CFrame:Lerp(desiredCf, math.clamp(state.AimSmoothness, 0.08, 0.85))
                 end
             end
-        end
-
-        -- 4. Auto-Hit Jarak Dekat & Jauh (Tidak Harus Pas di Area Bulat Lead)
-        if state.AutoHitEnabled and targetEnt and leadPos then
-            if cam and not state.AutoPlayEnabled then
-                local camPos = cam.CFrame.Position
-                cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(camPos, leadPos), 0.45)
-            end
-
-            local char = player.Character
-            local equippedTool = char and char:FindFirstChildOfClass("Tool")
-            if equippedTool then
-                pcall(function() equippedTool:Activate() end)
-            end
-
-            local now = os.clock()
-            if (now - lastFireTick) >= 0.08 then
-                lastFireTick = now
-                if Utils and Utils.SendClick then
-                    Utils.SendClick()
-                end
-            end
+            setPrimaryFire(true)
+        else
+            setPrimaryFire(false)
         end
     end))
 
     -- ======================================================
-    -- PEMBERSIHAN SAAT MODUL DIMATIKAN / HUB DITUTUP
+    -- PEMBERSIHAN SAAT MODUL DIMATIKAN
     -- ======================================================
     ctx.RegisterCleanup(function()
+        state.AutoShootEnabled = false
         state.EspEnabled = false
-        state.AutoHitEnabled = false
-        state.AutoPlayEnabled = false
-        for k in pairs(espCache) do
-            removeEspEntry(k)
+        setPrimaryFire(false)
+        for key in pairs(espEntries) do
+            destroyEspEntry(key)
         end
-        if espFolder and espFolder.Parent then
-            pcall(function() espFolder:Destroy() end)
+        if espContainer and espContainer.Parent then
+            pcall(function() espContainer:Destroy() end)
         end
     end)
 end
