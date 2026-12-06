@@ -127,14 +127,14 @@ destroyGuiByName(HUB_GUI_NAME)
 -- ======================================================
 local GAME_CATALOG = {
     {
-        Name = "Air Combat Dogfight",
-        File = "games/WingsFight.lua",
-    },
-    {
         Name = "Violence Project",
         File = "games/ViolenceProject.lua",
     },
-}
+    {
+        Name = "Wings Fight",
+        Aliases = { "Pertarungan Sayap", "88661816960259" },
+        File = "games/WingsFight.lua",
+    },
     -- Tambahkan daftar game lain di sini; sistem otomatis mengurutkannya A-Z
 }
 
