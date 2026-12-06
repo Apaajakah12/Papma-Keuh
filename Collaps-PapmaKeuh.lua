@@ -1,10 +1,11 @@
 --[[
     ==========================================================
     PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA
-    1. Password Gate : Wajib masukkan password (COLLAPS2026)
-    2. Mode Umum     : Tanpa auto-detect PlaceId saat awal masuk
-    3. Compact Bar   : Minimize ringkas (196x36) hanya judul, + dan X
-    4. Menu Game     : Tab Info -> Search Otomatis A-Z + Tombol OK
+    1. Password Gate   : Wajib masukkan password (COLLAPS2026)
+    2. Mode Umum       : Tanpa auto-detect PlaceId saat awal masuk
+    3. Compact Bar     : Minimize ringkas (196x36) hanya judul, + dan X
+    4. Konfirmasi X    : Modal konfirmasi YA, TUTUP / BATAL saat klik X
+    5. Menu Game       : Kategori tab Game terpisah (Search A-Z + OK)
     ==========================================================
 ]]
 
@@ -625,7 +626,7 @@ local function launchGeneralHub()
         end
         table.clear(generalPlayerElements)
 
-        local bannerCard = AddInfoBanner(playerPage, "Mode Umum Aktif • Buka tab Info -> Menu Game untuk memilih game.", Theme.AccentDark, Theme.Accent)
+        local bannerCard = AddInfoBanner(playerPage, "Mode Umum Aktif • Buka kategori menu Game untuk memilih game.", Theme.AccentDark, Theme.Accent)
         registerGeneralElement(bannerCard)
 
         registerGeneralElement(AddSectionHeader(playerPage, "Gerak Dasar"))
@@ -671,6 +672,15 @@ local function launchGeneralHub()
     end
 
     local function clearGeneralPlayerElements()
+        if generalSpeedEnabled then
+            local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+            if hum then hum.WalkSpeed = 16 end
+        end
+        if generalNoclip and player.Character then
+            for _, p in ipairs(player.Character:GetDescendants()) do
+                if p:IsA("BasePart") then p.CanCollide = true end
+            end
+        end
         generalSpeedEnabled = false
         generalInfJump = false
         generalNoclip = false
@@ -714,6 +724,9 @@ local function launchGeneralHub()
     -- ======================================================
     -- PEMUAT MODUL GAME (HANYA BERJALAN SAAT TOMBOL OK DIKLIK)
     -- ======================================================
+    local activeGameName = nil
+    local activeGameBannerLbl = nil
+
     local function unloadCurrentGameModule()
         for _, fn in ipairs(moduleCleanups) do
             pcall(fn)
@@ -737,6 +750,12 @@ local function launchGeneralHub()
         end
         table.clear(moduleTabs)
         customFlyToggleFn = nil
+        activeGameName = nil
+
+        if activeGameBannerLbl then
+            activeGameBannerLbl.TextColor3 = Theme.TextMuted
+            activeGameBannerLbl.Text = "Status Aktif: Mode Umum (Belum ada game dipilih)"
+        end
     end
 
     local function loadGameModule(gameEntry, statusCallback)
@@ -823,6 +842,12 @@ local function launchGeneralHub()
             return
         end
 
+        activeGameName = gameEntry.Name
+        if activeGameBannerLbl then
+            activeGameBannerLbl.TextColor3 = Theme.Success
+            activeGameBannerLbl.Text = "Status Aktif: " .. gameEntry.Name
+        end
+
         if statusCallback then
             statusCallback("Aktif: " .. gameEntry.Name .. " • Masuk otomatis!", Theme.Success)
         end
@@ -831,45 +856,17 @@ local function launchGeneralHub()
     end
 
     -- ======================================================
-    -- TAB SETTINGS (ORDER 90)
+    -- TAB 2: GAME (KATEGORI MENU TERPISAH • SEARCH A-Z + OK)
     -- ======================================================
-    local settingsPage = createTabInternal("Settings", "⚙", 90, false)
-    AddSectionHeader(settingsPage, "Pengaturan Hub")
-    AddActionButton(settingsPage, "Reset Posisi GUI", "Kembalikan jendela ke tengah layar", "CENTER", Theme.AccentDark, function()
-        if isMinimized then
-            isMinimized = false
-            bodyFrame.Visible = true
-            mainFrame.Size = EXPANDED_SIZE
-            minBtn.Text = "-"
-        end
-        mainFrame.Position = UDim2.new(0.5, -255, 0.5, -170)
-    end)
-    AddActionButton(settingsPage, "Kembali ke Mode Umum", "Matikan skrip game aktif & pulihkan fitur umum", "UMUM", Theme.Warning, function()
-        unloadCurrentGameModule()
-        buildGeneralPlayerUI()
-        selectTab("Player")
-    end)
-    AddActionButton(settingsPage, "Unload & Tutup Hub", "Matikan semua fitur dan hapus GUI dari layar", "UNLOAD", Theme.Danger, function()
-        unloadCurrentGameModule()
-        clearGeneralPlayerElements()
-        for _, conn in ipairs(globalConnections) do
-            if conn and conn.Connected then pcall(function() conn:Disconnect() end) end
-        end
-        table.clear(globalConnections)
-        if screenGui and screenGui.Parent then screenGui:Destroy() end
-    end)
+    local gamePage = createTabInternal("Game", "🎮", 2, false)
 
-    -- ======================================================
-    -- TAB INFO + MENU GAME (SEARCH OTOMATIS A-Z + TOMBOL OK)
-    -- ======================================================
-    local infoPage = createTabInternal("Info", "ℹ", 99, false)
+    AddSectionHeader(gamePage, "Status Mode")
+    local _, statusBannerLbl = AddInfoBanner(gamePage, "Status Aktif: Mode Umum (Belum ada game dipilih)", Theme.AccentDark, Theme.TextMuted)
+    activeGameBannerLbl = statusBannerLbl
 
-    AddSectionHeader(infoPage, "Informasi Hub")
-    AddInfoBanner(infoPage, "Autentikasi berhasil. Auto-detect game dinonaktifkan agar Anda bebas memilih game secara manual.", Theme.AccentDark, Theme.TextPrimary)
+    AddSectionHeader(gamePage, "Pilih Game (Urutan A - Z)")
 
-    AddSectionHeader(infoPage, "Menu Game (Pencarian A - Z)")
-
-    local gameMenuCard = Instance.new("Frame", infoPage)
+    local gameMenuCard = Instance.new("Frame", gamePage)
     gameMenuCard.Size = UDim2.new(1, 0, 0, 62)
     gameMenuCard.BackgroundColor3 = Theme.BgCard
     gameMenuCard.BorderSizePixel = 0
@@ -882,7 +879,7 @@ local function launchGeneralHub()
     gmTitle.Position = UDim2.new(0, 10, 0, 6)
     gmTitle.Size = UDim2.new(1, -20, 0, 14)
     gmTitle.BackgroundTransparency = 1
-    gmTitle.Text = "Menu Game"
+    gmTitle.Text = "Pencarian Game"
     gmTitle.TextColor3 = Theme.TextPrimary
     gmTitle.TextXAlignment = Enum.TextXAlignment.Left
     gmTitle.Font = Enum.Font.GothamBold
@@ -915,7 +912,7 @@ local function launchGeneralHub()
     local sbPad = Instance.new("UIPadding", gameSearchBox)
     sbPad.PaddingLeft = UDim.new(0, 7)
 
-    local gameResultContainer = Instance.new("Frame", infoPage)
+    local gameResultContainer = Instance.new("Frame", gamePage)
     gameResultContainer.Size = UDim2.new(1, 0, 0, 128)
     gameResultContainer.BackgroundColor3 = Theme.BgCard
     gameResultContainer.BorderSizePixel = 0
@@ -1008,7 +1005,6 @@ local function launchGeneralHub()
                 renderGameSearchList()
             end)
 
-            -- Tombol OK muncul di samping game yang telah dipilih
             if isSelected then
                 local okBtn = Instance.new("TextButton", row)
                 okBtn.Position = UDim2.new(1, -54, 0.5, -11)
@@ -1032,7 +1028,10 @@ local function launchGeneralHub()
 
     gameSearchBox:GetPropertyChangedSignal("Text"):Connect(renderGameSearchList)
 
-    closeBtn.MouseButton1Click:Connect(function()
+    -- ======================================================
+    -- PROSEDUR PENUTUPAN & MODAL KONFIRMASI TOMBOL X
+    -- ======================================================
+    local function shutdownHub()
         unloadCurrentGameModule()
         clearGeneralPlayerElements()
         for _, conn in ipairs(globalConnections) do
@@ -1040,7 +1039,127 @@ local function launchGeneralHub()
         end
         table.clear(globalConnections)
         if screenGui and screenGui.Parent then screenGui:Destroy() end
+    end
+
+    local confirmOverlay = Instance.new("Frame", screenGui)
+    confirmOverlay.Size = UDim2.new(1, 0, 1, 0)
+    confirmOverlay.BackgroundColor3 = Color3.new(0, 0, 0)
+    confirmOverlay.BackgroundTransparency = 0.45
+    confirmOverlay.BorderSizePixel = 0
+    confirmOverlay.ZIndex = 50
+    confirmOverlay.Visible = false
+
+    local confirmCard = Instance.new("Frame", confirmOverlay)
+    confirmCard.Size = UDim2.new(0, 290, 0, 134)
+    confirmCard.Position = UDim2.new(0.5, -145, 0.5, -67)
+    confirmCard.BackgroundColor3 = Theme.BgMain
+    confirmCard.BorderSizePixel = 0
+    confirmCard.ZIndex = 51
+    Instance.new("UICorner", confirmCard).CornerRadius = UDim.new(0, 10)
+    local confirmStroke = Instance.new("UIStroke", confirmCard)
+    confirmStroke.Color = Theme.Danger
+    confirmStroke.Thickness = 1.1
+
+    local confirmHeader = Instance.new("Frame", confirmCard)
+    confirmHeader.Size = UDim2.new(1, 0, 0, 30)
+    confirmHeader.BackgroundColor3 = Theme.BgSidebar
+    confirmHeader.BorderSizePixel = 0
+    confirmHeader.ZIndex = 52
+    Instance.new("UICorner", confirmHeader).CornerRadius = UDim.new(0, 10)
+
+    local confirmTitle = Instance.new("TextLabel", confirmHeader)
+    confirmTitle.Position = UDim2.new(0, 12, 0, 0)
+    confirmTitle.Size = UDim2.new(1, -24, 1, 0)
+    confirmTitle.BackgroundTransparency = 1
+    confirmTitle.Text = "⚠ KONFIRMASI TUTUP"
+    confirmTitle.TextColor3 = Theme.Danger
+    confirmTitle.TextXAlignment = Enum.TextXAlignment.Left
+    confirmTitle.Font = Enum.Font.GothamBlack
+    confirmTitle.TextSize = 10.5
+    confirmTitle.ZIndex = 53
+
+    local confirmMsg = Instance.new("TextLabel", confirmCard)
+    confirmMsg.Position = UDim2.new(0, 14, 0, 38)
+    confirmMsg.Size = UDim2.new(1, -28, 0, 42)
+    confirmMsg.BackgroundTransparency = 1
+    confirmMsg.Text = "Apakah Anda yakin ingin menutup Papma Keuh? Semua fitur aktif akan dimatikan."
+    confirmMsg.TextColor3 = Theme.TextPrimary
+    confirmMsg.TextXAlignment = Enum.TextXAlignment.Left
+    confirmMsg.TextWrapped = true
+    confirmMsg.Font = Enum.Font.GothamMedium
+    confirmMsg.TextSize = 9.5
+    confirmMsg.ZIndex = 52
+
+    local cancelBtn = Instance.new("TextButton", confirmCard)
+    cancelBtn.Position = UDim2.new(0, 14, 1, -40)
+    cancelBtn.Size = UDim2.new(0.5, -20, 0, 28)
+    cancelBtn.BackgroundColor3 = Theme.BgInput
+    cancelBtn.Text = "BATAL"
+    cancelBtn.TextColor3 = Theme.TextPrimary
+    cancelBtn.Font = Enum.Font.GothamBold
+    cancelBtn.TextSize = 10
+    cancelBtn.ZIndex = 52
+    Instance.new("UICorner", cancelBtn).CornerRadius = UDim.new(0, 6)
+
+    local yesCloseBtn = Instance.new("TextButton", confirmCard)
+    yesCloseBtn.Position = UDim2.new(0.5, 6, 1, -40)
+    yesCloseBtn.Size = UDim2.new(0.5, -20, 0, 28)
+    yesCloseBtn.BackgroundColor3 = Theme.Danger
+    yesCloseBtn.Text = "YA, TUTUP"
+    yesCloseBtn.TextColor3 = Color3.new(1, 1, 1)
+    yesCloseBtn.Font = Enum.Font.GothamBlack
+    yesCloseBtn.TextSize = 10
+    yesCloseBtn.ZIndex = 52
+    Instance.new("UICorner", yesCloseBtn).CornerRadius = UDim.new(0, 6)
+
+    closeBtn.MouseButton1Click:Connect(function()
+        confirmOverlay.Visible = true
     end)
+
+    cancelBtn.MouseButton1Click:Connect(function()
+        confirmOverlay.Visible = false
+    end)
+
+    yesCloseBtn.MouseButton1Click:Connect(function()
+        shutdownHub()
+    end)
+
+    -- ======================================================
+    -- TAB SETTINGS (ORDER 90)
+    -- ======================================================
+    local settingsPage = createTabInternal("Settings", "⚙", 90, false)
+    AddSectionHeader(settingsPage, "Pengaturan Hub")
+    AddActionButton(settingsPage, "Reset Posisi GUI", "Kembalikan jendela ke tengah layar", "CENTER", Theme.AccentDark, function()
+        if isMinimized then
+            isMinimized = false
+            bodyFrame.Visible = true
+            mainFrame.Size = EXPANDED_SIZE
+            minBtn.Text = "-"
+        end
+        mainFrame.Position = UDim2.new(0.5, -255, 0.5, -170)
+    end)
+    AddActionButton(settingsPage, "Kembali ke Mode Umum", "Matikan skrip game aktif & pulihkan fitur umum", "UMUM", Theme.Warning, function()
+        unloadCurrentGameModule()
+        buildGeneralPlayerUI()
+        selectTab("Player")
+    end)
+    AddActionButton(settingsPage, "Unload & Tutup Hub", "Matikan semua fitur dan hapus GUI dari layar", "UNLOAD", Theme.Danger, function()
+        confirmOverlay.Visible = true
+    end)
+
+    -- ======================================================
+    -- TAB INFO (MURNI INFORMASI & PANDUAN • ORDER 99)
+    -- ======================================================
+    local infoPage = createTabInternal("Info", "ℹ", 99, false)
+
+    AddSectionHeader(infoPage, "Informasi Hub")
+    AddInfoBanner(infoPage, "Papma Keuh Hub • Autentikasi aktif dengan perlindungan deteksi otomatis sehingga Anda bebas memilih game secara manual.", Theme.AccentDark, Theme.TextPrimary)
+
+    AddSectionHeader(infoPage, "Panduan Penggunaan")
+    AddInfoBanner(infoPage, "1. Awal masuk berada pada Mode Umum (tab Player).\n2. Buka kategori menu Game untuk mencari & memuat skrip game (tekan OK).", Theme.Border, Theme.TextMuted)
+
+    AddSectionHeader(infoPage, "Pintasan Keyboard")
+    AddInfoBanner(infoPage, "[RightShift] : Sembunyikan atau tampilkan GUI\n[F] : Aktifkan / matikan mode terbang", Theme.Border, Theme.TextMuted)
 
     -- Awal masuk tetap pada Tab Player (Mode Umum)
     selectTab("Player")
