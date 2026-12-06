@@ -2,9 +2,9 @@
     ==========================================================
     PAPMA KEUH MODULE — WINGS FIGHT (PLACE ID: 88661816960259)
     Fitur:
-    1. Auto Shoot    : Auto Lock KERUSAKAN PARAH ke seluruh musuh
-                       di layar (Raycast Lock + GC Weapon Extractor,
-                       tanpa batas jarak, tanpa peluru & tanpa reload)
+    1. Auto Shoot    : Menembak & memberi kerusakan otomatis ke
+                       semua musuh di layar TANPA pencet tombol
+                       tembak & TANPA peluru fisik
     2. Airplanes ESP : Nama Player aktif (biru) & Bot (BOT) (oranye)
                        beserta jarak meter (m)
     ==========================================================
@@ -30,39 +30,9 @@ return function(ctx)
     local COLOR_PLAYER_BLUE = Color3.fromRGB(30, 175, 255)
     local COLOR_BOT_ORANGE  = Color3.fromRGB(255, 170, 35)
     local STUDS_TO_METERS   = 0.28
-    local FIRE_INTERVAL     = 0.055
+    local FIRE_INTERVAL     = 0.06
 
-    local currentAimTarget = nil
-    local isTapHolding = false
     local lastTrackedPlaneName = ""
-
-    -- ======================================================
-    -- KONTROL TAP KALIBRASI SINGKAT (HANYA SAAT BELUM TERKUNCI)
-    -- ======================================================
-    local function releaseCalibrationTap()
-        if not isTapHolding then return end
-        isTapHolding = false
-        if type(mouse1release) == "function" then
-            pcall(mouse1release)
-        end
-        pcall(function()
-            local vim = game:GetService("VirtualInputManager")
-            vim:SendMouseButtonEvent(0, 0, 0, false, game, 0)
-        end)
-    end
-
-    local function triggerCalibrationTap()
-        if isTapHolding then return end
-        isTapHolding = true
-        if type(mouse1press) == "function" then
-            pcall(mouse1press)
-        end
-        pcall(function()
-            local vim = game:GetService("VirtualInputManager")
-            vim:SendMouseButtonEvent(0, 0, 0, true, game, 0)
-        end)
-        task.delay(0.05, releaseCalibrationTap)
-    end
 
     -- ======================================================
     -- ANTARMUKA TAB MENU (BERSIH: HANYA 2 FITUR UTAMA)
@@ -71,22 +41,18 @@ return function(ctx)
 
     local _, statusBannerLbl = ctx.AddInfoBanner(
         page,
-        "Wings Fight • Lock Kerusakan Parah & Airplanes ESP Siap.",
+        "Wings Fight • True Auto Shoot (No Click) & Airplanes ESP Siap.",
         ctx.Theme.AccentDark,
         ctx.Theme.Accent
     )
 
     ctx.AddSectionHeader(page, "Wings Fight")
 
-    ctx.AddToggle(page, "Auto Shoot", "Auto Kerusakan Parah semua musuh di layar (tanpa batas jarak)", false, function(v)
+    ctx.AddToggle(page, "Auto Shoot", "Otomatis serang musuh di layar tanpa pencet tembak & tanpa peluru", false, function(v)
         state.AutoShootEnabled = v
-        if not v then
-            currentAimTarget = nil
-            releaseCalibrationTap()
-            if statusBannerLbl then
-                statusBannerLbl.TextColor3 = ctx.Theme.Accent
-                statusBannerLbl.Text = "Auto Shoot: Nonaktif • Airplanes ESP berjalan."
-            end
+        if not v and statusBannerLbl then
+            statusBannerLbl.TextColor3 = ctx.Theme.Accent
+            statusBannerLbl.Text = "Auto Shoot: Nonaktif • Airplanes ESP berjalan."
         end
     end)
 
@@ -95,7 +61,7 @@ return function(ctx)
     end)
 
     -- ======================================================
-    -- PEMETAAN PESAWAT LOKAL (6 LAPIS) & KOMPONEN KERUSAKAN PARAH
+    -- PEMETAAN PESAWAT LOKAL & KOMPONEN KERUSAKAN PARAH
     -- ======================================================
     local AIRCRAFT_PART_HINTS = {
         "fuselage", "propeller", "wing", "leftwing", "rightwing",
@@ -142,7 +108,6 @@ return function(ctx)
         return model:FindFirstChildWhichIsA("BasePart", true)
     end
 
-    -- Memilih komponen vital pesawat lawan agar tercatat sebagai KERUSAKAN PARAH
     local function getSevereDamagePart(model, fallbackRoot)
         if not model or not model.Parent then
             return fallbackRoot
@@ -154,7 +119,6 @@ return function(ctx)
                 return found
             end
         end
-        -- Cari BasePart terbesar (badan utama pesawat) jika nama part di-obfuscate
         local biggestPart = fallbackRoot
         local maxVol = 0
         for _, desc in ipairs(model:GetDescendants()) do
@@ -575,7 +539,7 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- AUTO SHOOT ENGINE (RAYCAST REDIRECT + SEVERE DAMAGE LOCK)
+    -- TRUE AUTO SHOOT ENGINE (TANPA KLIK TEMBAK & TANPA PELURU)
     -- ======================================================
     local DANGEROUS_OR_NON_WEAPON_BLACKLIST = {
         "crash", "explode", "explosion", "destroy", "die", "death", "kill",
@@ -587,6 +551,11 @@ return function(ctx)
         "anticheat", "flag", "kick", "ban", "report", "move", "steer",
         "throttle", "cframe", "sync", "position", "velocity", "update",
         "camera", "sound", "music", "tutorial", "smoke", "asap"
+    }
+
+    local WEAPON_SCORE_KEYWORDS = {
+        "hit", "damage", "shoot", "fire", "bullet", "gun", "weapon",
+        "attack", "combat", "shuriken", "kunai", "rocket", "missile", "proj"
     }
 
     local function isSafeWeaponRemote(remote)
@@ -604,7 +573,21 @@ return function(ctx)
         return true
     end
 
-    local sharedEngine = (type(getgenv) == "function" and getgenv()._PK_WingsFightSevereV8) or {
+    local function getWeaponRemoteScore(remote)
+        local fullLower = remote:GetFullName():lower()
+        local score = 0
+        if remote:IsA("UnreliableRemoteEvent") then
+            score += 6
+        end
+        for _, kw in ipairs(WEAPON_SCORE_KEYWORDS) do
+            if fullLower:find(kw, 1, true) then
+                score += 12
+            end
+        end
+        return score
+    end
+
+    local sharedEngine = (type(getgenv) == "function" and getgenv()._PK_WingsFightTrueAutoV9) or {
         HitRemote = nil,
         HitRemoteName = nil,
         HitRemoteClass = nil,
@@ -612,34 +595,36 @@ return function(ctx)
         PacketPriorityScore = -1,
         CapturedOriginPos = Vector3.zero,
         CapturedHitPos = Vector3.zero,
-        PlaneArchetype = "",
+        GcPairs = {},
         HookInstalled = false,
         IsReplaying = false,
     }
     if type(getgenv) == "function" then
-        getgenv()._PK_WingsFightSevereV8 = sharedEngine
+        getgenv()._PK_WingsFightTrueAutoV9 = sharedEngine
     end
 
-    local function resetEngineLockForNewAircraft(newPlaneName)
-        sharedEngine.HitRemote = nil
+    local function resetTemplateForAircraft(planeName)
         sharedEngine.HitArgsTemplate = nil
         sharedEngine.PacketPriorityScore = -1
-        sharedEngine.PlaneArchetype = newPlaneName or ""
+        lastTrackedPlaneName = planeName or ""
     end
 
     local function resolveActiveHitRemote(localPlane)
         if sharedEngine.HitRemote and sharedEngine.HitRemote.Parent then
             return sharedEngine.HitRemote
         end
-        if not sharedEngine.HitRemoteName then
-            return nil
-        end
-
-        local targetName = sharedEngine.HitRemoteName
-        local targetClass = sharedEngine.HitRemoteClass
-
-        if localPlane then
-            for _, desc in ipairs(localPlane:GetDescendants()) do
+        if sharedEngine.HitRemoteName then
+            local targetName = sharedEngine.HitRemoteName
+            local targetClass = sharedEngine.HitRemoteClass
+            if localPlane then
+                for _, desc in ipairs(localPlane:GetDescendants()) do
+                    if desc.Name == targetName and (not targetClass or desc.ClassName == targetClass) and isSafeWeaponRemote(desc) then
+                        sharedEngine.HitRemote = desc
+                        return desc
+                    end
+                end
+            end
+            for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
                 if desc.Name == targetName and (not targetClass or desc.ClassName == targetClass) and isSafeWeaponRemote(desc) then
                     sharedEngine.HitRemote = desc
                     return desc
@@ -647,17 +632,91 @@ return function(ctx)
             end
         end
 
-        for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
-            if desc.Name == targetName and (not targetClass or desc.ClassName == targetClass) and isSafeWeaponRemote(desc) then
-                sharedEngine.HitRemote = desc
-                return desc
+        local bestRemote = nil
+        local bestScore = -1
+        local function scan(container)
+            if not container then return end
+            for _, desc in ipairs(container:GetDescendants()) do
+                if isSafeWeaponRemote(desc) then
+                    local s = getWeaponRemoteScore(desc)
+                    if s > bestScore then
+                        bestScore = s
+                        bestRemote = desc
+                    end
+                end
             end
         end
-
-        return nil
+        scan(localPlane)
+        scan(ReplicatedStorage)
+        if bestRemote and bestScore > 0 then
+            sharedEngine.HitRemote = bestRemote
+            sharedEngine.HitRemoteName = bestRemote.Name
+            sharedEngine.HitRemoteClass = bestRemote.ClassName
+        end
+        return bestRemote
     end
 
-    -- Menilai bobot paket agar mengunci paket KERUSAKAN PARAH (bukan efek ringan)
+    -- Ekstrak pasangan Remote + perintah senjata langsung dari memori klien (getgc) tanpa menekan tombol tembak
+    local function scanWeaponRemotesFromGc()
+        if type(getgc) ~= "function" then return end
+        pcall(function()
+            local existingMap = {}
+            for _, entry in ipairs(sharedEngine.GcPairs) do
+                if entry.Remote then
+                    existingMap[entry.Remote] = entry
+                end
+            end
+
+            for _, fn in ipairs(getgc(false)) do
+                if type(fn) == "function" and islclosure and islclosure(fn) and type(debug.getupvalues) == "function" then
+                    local okUps, ups = pcall(debug.getupvalues, fn)
+                    if okUps and type(ups) == "table" then
+                        local foundRemotes = {}
+                        for _, u in pairs(ups) do
+                            if isSafeWeaponRemote(u) and getWeaponRemoteScore(u) > 0 then
+                                table.insert(foundRemotes, u)
+                            end
+                        end
+
+                        if #foundRemotes > 0 and type(debug.getconstants) == "function" then
+                            local okConsts, consts = pcall(debug.getconstants, fn)
+                            local actions = {}
+                            if okConsts and type(consts) == "table" then
+                                for _, c in pairs(consts) do
+                                    if type(c) == "string" and #c >= 2 and #c <= 26 then
+                                        local cl = c:lower()
+                                        for _, kw in ipairs(WEAPON_SCORE_KEYWORDS) do
+                                            if cl:find(kw, 1, true) then
+                                                table.insert(actions, c)
+                                                break
+                                            end
+                                        end
+                                    end
+                                end
+                            end
+
+                            for _, re in ipairs(foundRemotes) do
+                                local entry = existingMap[re]
+                                if not entry then
+                                    entry = { Remote = re, Actions = {} }
+                                    existingMap[re] = entry
+                                    table.insert(sharedEngine.GcPairs, entry)
+                                end
+                                for _, act in ipairs(actions) do
+                                    if not table.find(entry.Actions, act) then
+                                        table.insert(entry.Actions, act)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+
+    scanWeaponRemotesFromGc()
+
     local function evaluateDamagePacketScore(remote, args, localPlane)
         local score = 0
         local rLower = remote.Name:lower()
@@ -741,12 +800,9 @@ return function(ctx)
             sharedEngine.PacketPriorityScore = score
             sharedEngine.CapturedOriginPos = cam and cam.CFrame.Position or Vector3.zero
             sharedEngine.CapturedHitPos = (enemyPart and enemyPart.Position) or Vector3.zero
-            sharedEngine.PlaneArchetype = localPlane and localPlane.Name or sharedEngine.PlaneArchetype
-            releaseCalibrationTap()
         end
     end
 
-    -- Hook Namecall + Raycast Redirect (Membelokkan sinar tembakan kalibrasi langsung ke Engine/Fuselage musuh)
     if not sharedEngine.HookInstalled then
         sharedEngine.HookInstalled = true
         pcall(function()
@@ -754,26 +810,9 @@ return function(ctx)
                 local oldNamecall
                 oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
                     local method = getnamecallmethod()
-                    if not checkcaller() then
-                        if method == "FireServer" or method == "InvokeServer" then
-                            local args = { ... }
-                            pcall(onClientFireRemote, self, method, args)
-                        elseif self == Workspace and method == "Raycast" then
-                            -- Saat kalibrasi awal aktif, belokkan Raycast senjata langsung ke pusat pesawat musuh
-                            if state.AutoShootEnabled and currentAimTarget and currentAimTarget.Model and currentAimTarget.Model.Parent then
-                                local origin, direction, rayParams = ...
-                                if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" and direction.Magnitude > 50 then
-                                    local targetPart = getSevereDamagePart(currentAimTarget.Model, currentAimTarget.Root)
-                                    if targetPart and targetPart.Parent then
-                                        local toTarget = targetPart.Position - origin
-                                        if toTarget.Magnitude > 1 then
-                                            local newDir = toTarget.Unit * math.max(direction.Magnitude, toTarget.Magnitude + 25)
-                                            return oldNamecall(self, origin, newDir, rayParams)
-                                        end
-                                    end
-                                end
-                            end
-                        end
+                    if not checkcaller() and (method == "FireServer" or method == "InvokeServer") then
+                        local args = { ... }
+                        pcall(onClientFireRemote, self, method, args)
                     end
                     return oldNamecall(self, ...)
                 end)
@@ -781,46 +820,24 @@ return function(ctx)
         end)
     end
 
-    -- Menyisipkan angka/teks kerusakan parah apabila template menggunakan payload bertipe table
-    local function enhanceTableForSevereDamage(tbl, targetUnit, severePart, localPlane, hitPos, currentOrigin, dirUnit)
-        local sub = {}
-        local capturedOrigin = sharedEngine.CapturedOriginPos
-        local capturedHit = sharedEngine.CapturedHitPos
-
-        for tk, tv in pairs(tbl) do
-            local keyLower = tostring(tk):lower()
-            if typeof(tv) == "Instance" then
-                if tv:IsA("Player") and tv ~= player then
-                    sub[tk] = targetUnit.Owner or tv
-                elseif localPlane and (tv == localPlane or tv:IsDescendantOf(localPlane)) then
-                    sub[tk] = (tv == localPlane) and localPlane or (localPlane:FindFirstChild(tv.Name, true) or tv)
-                elseif tv:IsA("Model") then
-                    sub[tk] = targetUnit.Model
-                elseif tv:IsA("BasePart") then
-                    sub[tk] = severePart
-                else
-                    sub[tk] = tv
-                end
-            elseif typeof(tv) == "Vector3" then
-                if keyLower:find("norm", 1, true) or math.abs(tv.Magnitude - 1) < 0.05 then
-                    sub[tk] = -dirUnit
-                elseif keyLower:find("orig", 1, true) or keyLower:find("start", 1, true) or (capturedOrigin and (tv - capturedOrigin).Magnitude < 160) then
-                    sub[tk] = currentOrigin
-                else
-                    sub[tk] = hitPos
-                end
-            elseif typeof(tv) == "CFrame" then
-                sub[tk] = CFrame.new(hitPos)
-            elseif type(tv) == "table" then
-                sub[tk] = enhanceTableForSevereDamage(tv, targetUnit, severePart, localPlane, hitPos, currentOrigin, dirUnit)
-            else
-                sub[tk] = tv
-            end
+    local function dispatchRemotePayload(remote, args)
+        if not remote or not remote.Parent then return end
+        sharedEngine.IsReplaying = true
+        if remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent") then
+            pcall(function()
+                remote:FireServer(table.unpack(args))
+            end)
+        elseif remote:IsA("RemoteFunction") then
+            task.spawn(function()
+                pcall(function()
+                    remote:InvokeServer(table.unpack(args))
+                end)
+            end)
         end
-        return sub
+        sharedEngine.IsReplaying = false
     end
 
-    local function buildSeverePayload(val, targetUnit, severePart, localPlane, currentOrigin)
+    local function buildTemplateArg(val, targetUnit, severePart, localPlane, currentOrigin)
         local targetModel = targetUnit.Model
         local hitPos = severePart.Position
         local toTarget = hitPos - currentOrigin
@@ -832,11 +849,7 @@ return function(ctx)
             if val:IsA("Player") and val ~= player then
                 return targetUnit.Owner or val
             elseif localPlane and (val == localPlane or val:IsDescendantOf(localPlane)) then
-                if val == localPlane then
-                    return localPlane
-                end
-                local matchingLocalPart = localPlane:FindFirstChild(val.Name, true)
-                return matchingLocalPart or val
+                return (val == localPlane) and localPlane or (localPlane:FindFirstChild(val.Name, true) or val)
             elseif player.Character and (val == player.Character or val:IsDescendantOf(player.Character)) then
                 return val
             elseif val:IsA("Model") then
@@ -862,18 +875,23 @@ return function(ctx)
                 return CFrame.new(hitPos)
             end
         elseif type(val) == "table" then
-            return enhanceTableForSevereDamage(val, targetUnit, severePart, localPlane, hitPos, currentOrigin, dirUnit)
+            local sub = {}
+            for tk, tv in pairs(val) do
+                local keyLower = tostring(tk):lower()
+                if typeof(tv) == "Vector3" and (keyLower:find("norm", 1, true) or math.abs(tv.Magnitude - 1) < 0.05) then
+                    sub[tk] = -dirUnit
+                else
+                    sub[tk] = buildTemplateArg(tv, targetUnit, severePart, localPlane, currentOrigin)
+                end
+            end
+            return sub
         end
 
         return val
     end
 
-    local function sendSevereDamage(targetUnit, localPlane)
-        local remote = resolveActiveHitRemote(localPlane)
-        local template = sharedEngine.HitArgsTemplate
-        if not remote or not remote.Parent or type(template) ~= "table" then
-            return
-        end
+    -- Menembakkan kerusakan otomatis ke musuh tanpa pernah menekan tombol tembak & tanpa mengeluarkan peluru
+    local function sendTrueAutoShoot(targetUnit, localPlane)
         if not targetUnit or not targetUnit.Model or not targetUnit.Model.Parent then
             return
         end
@@ -883,38 +901,56 @@ return function(ctx)
             return
         end
 
+        local hitPos = severePart.Position
         local cam = Workspace.CurrentCamera
         local localRoot = localPlane and getModelMainPart(localPlane) or nil
         local currentOrigin = (localRoot and localRoot.Position)
             or (cam and cam.CFrame.Position)
             or Vector3.zero
+        local toTarget = hitPos - currentOrigin
+        local dirUnit = (toTarget.Magnitude > 0.1) and toTarget.Unit or Vector3.new(0, 0, -1)
 
-        local clonedArgs = {}
-        for i, v in ipairs(template) do
-            clonedArgs[i] = buildSeverePayload(v, targetUnit, severePart, localPlane, currentOrigin)
+        local remote = resolveActiveHitRemote(localPlane)
+
+        -- 1. Jika template paket asli sudah tertangkap, kirimkan langsung
+        if remote and type(sharedEngine.HitArgsTemplate) == "table" then
+            local clonedArgs = {}
+            for i, v in ipairs(sharedEngine.HitArgsTemplate) do
+                clonedArgs[i] = buildTemplateArg(v, targetUnit, severePart, localPlane, currentOrigin)
+            end
+            dispatchRemotePayload(remote, clonedArgs)
+            return
         end
 
-        sharedEngine.IsReplaying = true
-        if remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent") then
-            pcall(function()
-                remote:FireServer(table.unpack(clonedArgs))
-            end)
-        elseif remote:IsA("RemoteFunction") then
-            task.spawn(function()
-                pcall(function()
-                    remote:InvokeServer(table.unpack(clonedArgs))
-                end)
-            end)
+        -- 2. Jika template belum tertangkap, kirim paket serangan langsung (tanpa klik LMB & tanpa peluru fisik)
+        for _, pair in ipairs(sharedEngine.GcPairs) do
+            if pair.Remote and pair.Remote.Parent then
+                for _, act in ipairs(pair.Actions) do
+                    dispatchRemotePayload(pair.Remote, { act, severePart, hitPos, -dirUnit })
+                    dispatchRemotePayload(pair.Remote, { act, targetUnit.Model, severePart, hitPos })
+                end
+            end
         end
-        sharedEngine.IsReplaying = false
+
+        if remote then
+            dispatchRemotePayload(remote, { severePart, hitPos, -dirUnit })
+            dispatchRemotePayload(remote, { targetUnit.Model, severePart, hitPos })
+            dispatchRemotePayload(remote, { "Hit", severePart, hitPos, -dirUnit })
+            dispatchRemotePayload(remote, {
+                Target = severePart,
+                Part = severePart,
+                Model = targetUnit.Model,
+                Position = hitPos,
+                Normal = -dirUnit,
+            })
+        end
     end
 
     -- ======================================================
-    -- LOOP UTAMA: AIRPLANES ESP & SEVERE DAMAGE AUTO SHOOT
+    -- LOOP UTAMA: AIRPLANES ESP & TRUE AUTO SHOOT
     -- ======================================================
     local espTimer = 0
     local fireTimer = 0
-    local calibrationCooldown = 0
 
     ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
         local planes, localPlane = collectAirplanes()
@@ -926,7 +962,7 @@ return function(ctx)
             updateAirplanesEsp(planes, localPlane)
         end
 
-        -- 2. Eksekusi Auto Shoot
+        -- 2. Eksekusi Auto Shoot Murni (Tanpa Pencet Tembak & Tanpa Peluru)
         if not state.AutoShootEnabled then
             return
         end
@@ -940,10 +976,8 @@ return function(ctx)
         end
 
         if localPlane.Name ~= lastTrackedPlaneName then
-            lastTrackedPlaneName = localPlane.Name
-            if sharedEngine.PlaneArchetype ~= "" and sharedEngine.PlaneArchetype ~= localPlane.Name then
-                resetEngineLockForNewAircraft(localPlane.Name)
-            end
+            resetTemplateForAircraft(localPlane.Name)
+            scanWeaponRemotesFromGc()
         end
 
         local cam = Workspace.CurrentCamera
@@ -971,34 +1005,12 @@ return function(ctx)
             return a.Distance < b.Distance
         end)
 
-        currentAimTarget = onScreenEnemies[1] and onScreenEnemies[1].Unit or nil
-
-        local activeRemote = resolveActiveHitRemote(localPlane)
-        local isCalibrated = (activeRemote ~= nil) and (type(sharedEngine.HitArgsTemplate) == "table")
-
-        if not isCalibrated then
-            if statusBannerLbl then
-                statusBannerLbl.TextColor3 = ctx.Theme.Warning
-                statusBannerLbl.Text = string.format(
-                    "Locking Kerusakan Parah [%s] • Musuh di layar: %d",
-                    localPlane.Name,
-                    #onScreenEnemies
-                )
-            end
-
-            calibrationCooldown -= dt
-            if #onScreenEnemies > 0 and calibrationCooldown <= 0 then
-                calibrationCooldown = 0.45
-                triggerCalibrationTap()
-            end
-            return
-        end
-
         if statusBannerLbl then
-            statusBannerLbl.TextColor3 = ctx.Theme.Success
+            local isLocked = (sharedEngine.HitRemote ~= nil) and (type(sharedEngine.HitArgsTemplate) == "table")
+            statusBannerLbl.TextColor3 = isLocked and ctx.Theme.Success or ctx.Theme.Warning
             statusBannerLbl.Text = string.format(
-                "LOCK KERUSAKAN PARAH [%s] • Target di layar: %d pesawat",
-                localPlane.Name,
+                "Auto Shoot %s • Musuh di layar: %d pesawat",
+                isLocked and "TERKUNCI" or "OTOMATIS",
                 #onScreenEnemies
             )
         end
@@ -1015,7 +1027,7 @@ return function(ctx)
 
         local batchCount = math.min(#onScreenEnemies, 8)
         for i = 1, batchCount do
-            sendSevereDamage(onScreenEnemies[i].Unit, localPlane)
+            sendTrueAutoShoot(onScreenEnemies[i].Unit, localPlane)
         end
     end))
 
@@ -1025,8 +1037,6 @@ return function(ctx)
     ctx.RegisterCleanup(function()
         state.AutoShootEnabled = false
         state.EspEnabled = false
-        currentAimTarget = nil
-        releaseCalibrationTap()
         for key in pairs(espCache) do
             removeEspItem(key)
         end
