@@ -1,14 +1,15 @@
 --[[
     ==========================================================
     PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA
-    1. Password Gate   : Wajib masukkan password (COLLAPS2026)
-    2. Topbar Minimalis: Tinggi 28px, judul "PAPMA KEUH" di tengah
-    3. Compact Bar     : Minimize ringkas (180x28) + konfirmasi tutup X
-    4. Kategori Umum   : WalkSpeed, Fly [F], Infinite Jump, Noclip
-    5. Kategori Player : Pemain Online + Refresh, Search, Jarak (studs),
-                         Avatar 2 Baris, Segitiga (▼) Teleport & HUG
-    6. Kategori Game   : Pencarian A-Z + tombol OK untuk masuk game
-    7. Kategori Settings: Pengaturan Transparansi GUI (0% - 85%) & Hub
+    1. Password Gate    : Wajib masukkan password (COLLAPS2026)
+    2. Security Safe    : Client Anti-Kick, Anti-Rubberband & Anti-Void
+    3. Topbar Minimalis : Tinggi 28px, judul "PAPMA KEUH" di tengah
+    4. Compact Bar      : Minimize ringkas (180x28) + konfirmasi tutup X
+    5. Kategori Umum    : WalkSpeed, Fly [F], Infinite Jump (Anti-Rollback), Noclip
+    6. Kategori Player  : Pemain Online + Refresh, Search, Jarak (studs),
+                          Avatar 2 Baris, Segitiga (▼) Teleport & HUG
+    7. Kategori Game    : Pencarian A-Z + tombol OK untuk masuk game
+    8. Kategori Settings: Pengaturan Transparansi GUI (0% - 85%) & Hub
     ==========================================================
 ]]
 
@@ -18,6 +19,43 @@ local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
+
+-- ======================================================
+-- LAPISAN SECURITY SAFE SISI KLIEN (ANTI-KICK GUARD)
+-- ======================================================
+local function installClientSecuritySafe()
+    pcall(function()
+        if getgenv and getgenv()._PK_SecuritySafeInstalled then
+            return
+        end
+        if getgenv then
+            getgenv()._PK_SecuritySafeInstalled = true
+        end
+
+        if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+            local oldNamecall
+            oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+                local method = getnamecallmethod()
+                if self == player and (method == "Kick" or method == "kick") then
+                    return nil
+                end
+                return oldNamecall(self, ...)
+            end)
+        end
+
+        if type(hookfunction) == "function" and type(player.Kick) == "function" then
+            local oldKick
+            oldKick = hookfunction(player.Kick, function(self, ...)
+                if self == player then
+                    return nil
+                end
+                return oldKick(self, ...)
+            end)
+        end
+    end)
+end
+
+installClientSecuritySafe()
 
 -- Konfigurasi Password & Repositori
 local REQUIRED_PASSWORD = "COLLAPS2026"
@@ -206,7 +244,6 @@ local function launchGeneralHub()
     end
 
     mainFrame.DescendantAdded:Connect(function(desc)
-        -- Tunda 1 frame agar properti awal objek (seperti BackgroundTransparency = 1) selesai diatur
         task.defer(function()
             if desc and desc.Parent then
                 syncObjectTransparency(desc)
@@ -637,7 +674,7 @@ local function launchGeneralHub()
     end
 
     -- ======================================================
-    -- TAB 1: UMUM (SEMUA FITUR GERAK UNIVERSAL)
+    -- TAB 1: UMUM (GERAK UNIVERSAL + INFINITE JUMP ANTI-RUBBERBAND)
     -- ======================================================
     local umumPage = createTabInternal("Umum", "🌐", 1, false)
     local generalElements = {}
@@ -649,6 +686,20 @@ local function launchGeneralHub()
     local generalInfJump = false
     local generalNoclip = false
     local customFlyToggleFn = nil
+
+    -- State Anti-Rubberband & Anti-Void
+    local lastGroundedCFrame = nil
+    local lastTrackedAirCFrame = nil
+    local lastAirJumpTime = 0
+    local lastLegitTeleportTime = 0
+    local hugTargetPlayer = nil
+
+    function Utils.NotifySafeTeleport(targetCFrame)
+        lastLegitTeleportTime = os.clock()
+        if typeof(targetCFrame) == "CFrame" then
+            lastTrackedAirCFrame = targetCFrame
+        end
+    end
 
     local function registerGeneralElement(inst)
         if inst then table.insert(generalElements, inst) end
@@ -689,6 +740,7 @@ local function launchGeneralHub()
             end
             root.AssemblyLinearVelocity = Vector3.zero
             root.AssemblyAngularVelocity = Vector3.zero
+            lastTrackedAirCFrame = root.CFrame
         end)
     end
 
@@ -727,8 +779,13 @@ local function launchGeneralHub()
             generalFlySpeed = v
         end))
 
-        local _, jumpCard = AddToggle(umumPage, "Infinite Jump", "Lompat bebas di udara", false, function(s)
+        local _, jumpCard = AddToggle(umumPage, "Infinite Jump", "Lompat di udara + Anti-Rubberband", false, function(s)
             generalInfJump = s
+            local char = player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if s and root then
+                lastTrackedAirCFrame = root.CFrame
+            end
         end)
         registerGeneralElement(jumpCard)
 
@@ -770,10 +827,101 @@ local function launchGeneralHub()
 
     buildGeneralUmumUI()
 
+    -- ======================================================
+    -- INFINITE JUMP ANTI-RUBBERBAND & ANTI-VOID ENGINE
+    -- ======================================================
     trackGlobalConn(UserInputService.JumpRequest:Connect(function()
-        if generalInfJump and player.Character then
-            local hum = player.Character:FindFirstChildOfClass("Humanoid")
-            if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+        if not generalInfJump or generalFlyEnabled or hugTargetPlayer ~= nil then
+            return
+        end
+
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 then
+            return
+        end
+
+        -- Lompatan pertama dari tanah menggunakan lompatan alami Roblox agar tidak double-trigger
+        if hum.FloorMaterial ~= Enum.Material.Air then
+            lastGroundedCFrame = root.CFrame
+            lastTrackedAirCFrame = root.CFrame
+            return
+        end
+
+        -- Cooldown 0.22 detik mencegah spam paket jaringan saat spasi ditahan
+        local now = os.clock()
+        if (now - lastAirJumpTime) < 0.22 then
+            return
+        end
+        lastAirJumpTime = now
+
+        if hum.Sit then
+            hum.Sit = false
+        end
+
+        -- Gunakan impuls kecepatan vertikal terukur (38 - 54 studs/s) tanpa spam state Jumping
+        -- Kecepatan horizontal X & Z dipertahankan utuh agar tidak lari di tempat
+        local baseJump = (hum.JumpPower and hum.JumpPower > 0) and hum.JumpPower or 50
+        local safeLift = math.clamp(baseJump, 38, 54)
+        local curVel = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(curVel.X, safeLift, curVel.Z)
+        lastTrackedAirCFrame = root.CFrame
+    end))
+
+    trackGlobalConn(RunService.Heartbeat:Connect(function()
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 then
+            lastTrackedAirCFrame = nil
+            return
+        end
+
+        -- Rekam pijakan aman saat menyentuh permukaan
+        if hum.FloorMaterial ~= Enum.Material.Air and root.AssemblyLinearVelocity.Magnitude < 95 then
+            lastGroundedCFrame = root.CFrame
+        end
+
+        -- Proteksi Anti-Void otomatis
+        local voidY = (workspace.FallenPartsDestroyHeight or -500) + 15
+        if root.Position.Y < voidY and lastGroundedCFrame then
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            root.CFrame = lastGroundedCFrame * CFrame.new(0, 4, 0)
+            lastTrackedAirCFrame = root.CFrame
+            return
+        end
+
+        -- Proteksi Anti-Rubberband khusus saat Infinite Jump aktif di udara
+        if generalInfJump and not generalFlyEnabled and hugTargetPlayer == nil then
+            local now = os.clock()
+            local isRecentTeleport = (now - lastLegitTeleportTime) < 0.65
+
+            if not isRecentTeleport and lastTrackedAirCFrame then
+                local deltaPos = (root.Position - lastTrackedAirCFrame.Position).Magnitude
+                local isFallingDownward = (root.Position.Y < lastTrackedAirCFrame.Position.Y - 4)
+                    and (root.AssemblyLinearVelocity.Y < -25)
+
+                -- Deteksi tarikan paksa server (rollback mendadak > 16 studs)
+                if deltaPos > 16 and not isFallingDownward and root.AssemblyLinearVelocity.Magnitude < 85 then
+                    local rotOnly = root.CFrame - root.CFrame.Position
+                    root.AssemblyLinearVelocity = Vector3.new(0, 2, 0)
+                    root.AssemblyAngularVelocity = Vector3.zero
+                    root.CFrame = CFrame.new(lastTrackedAirCFrame.Position) * rotOnly
+                    return
+                end
+            end
+
+            -- Redam kecepatan jatuh berlebih agar server tidak memicu deteksi vertical-delta
+            local curVel = root.AssemblyLinearVelocity
+            if curVel.Y < -65 then
+                root.AssemblyLinearVelocity = Vector3.new(curVel.X, -65, curVel.Z)
+            end
+
+            lastTrackedAirCFrame = root.CFrame
+        else
+            lastTrackedAirCFrame = root.CFrame
         end
     end))
 
@@ -888,7 +1036,6 @@ local function launchGeneralHub()
     -- Sistem State & Anti-Bug untuk Teleport & HUG
     local trackedPlayerRows = {}
     local expandedPlayerUserId = nil
-    local hugTargetPlayer = nil
     local hugHeartbeatConn = nil
 
     local function updateAllHugButtonsUI()
@@ -920,6 +1067,7 @@ local function launchGeneralHub()
                 if flatLook.Magnitude > 0.01 then
                     myRoot.CFrame = CFrame.new(myRoot.Position, myRoot.Position + flatLook.Unit)
                 end
+                lastTrackedAirCFrame = myRoot.CFrame
             end
         end)
         updateAllHugButtonsUI()
@@ -966,7 +1114,6 @@ local function launchGeneralHub()
                 myHum.Sit = false
             end
 
-            -- Gerakan menempel pada tubuh target sambil bergoyang maju-mundur & kiri-kanan
             local t = os.clock() * 18
             local zPush = 0.85 + math.sin(t) * 0.65
             local xSway = math.cos(t * 0.5) * 0.25
@@ -978,6 +1125,7 @@ local function launchGeneralHub()
             myRoot.CFrame = targetRoot.CFrame
                 * CFrame.new(xSway, 0, zPush)
                 * CFrame.Angles(-pitchAngle, 0, rollAngle)
+            lastTrackedAirCFrame = myRoot.CFrame
         end)
     end
 
@@ -998,9 +1146,11 @@ local function launchGeneralHub()
             if myHum and myHum.Sit then
                 myHum.Sit = false
             end
+            local destCFrame = targetRoot.CFrame * CFrame.new(0, 0.5, 2.2)
+            Utils.NotifySafeTeleport(destCFrame)
             myRoot.AssemblyLinearVelocity = Vector3.zero
             myRoot.AssemblyAngularVelocity = Vector3.zero
-            myRoot.CFrame = targetRoot.CFrame * CFrame.new(0, 0.5, 2.2)
+            myRoot.CFrame = destCFrame
             return true
         end
         return false
@@ -1067,7 +1217,6 @@ local function launchGeneralHub()
                 local isSelf = (plr == player)
                 local isExpanded = (not isSelf) and (expandedPlayerUserId == plr.UserId)
 
-                -- Kartu Pemain Ringkas (38px tertutup, 68px terbuka untuk Teleport & HUG)
                 local card = Instance.new("Frame", playerListHolder)
                 card.Size = isExpanded and UDim2.new(1, 0, 0, 68) or UDim2.new(1, 0, 0, 38)
                 card.BackgroundColor3 = Theme.BgCard
@@ -1078,7 +1227,6 @@ local function launchGeneralHub()
                 cStroke.Color = isSelf and Theme.AccentDark or (isExpanded and Theme.Accent or Theme.Border)
                 cStroke.Thickness = 0.8
 
-                -- Gambar Avatar (28x28)
                 local avatarImg = Instance.new("ImageLabel", card)
                 avatarImg.Position = UDim2.new(0, 6, 0, 5)
                 avatarImg.Size = UDim2.new(0, 28, 0, 28)
@@ -1090,7 +1238,6 @@ local function launchGeneralHub()
                 avaStroke.Color = isSelf and Theme.Accent or Theme.Border
                 avaStroke.Thickness = 0.8
 
-                -- Baris Pertama: Jarak (studs) dan @Player
                 local distStr = computePlayerDistanceText(plr)
                 local line1Lbl = Instance.new("TextLabel", card)
                 line1Lbl.Position = UDim2.new(0, 40, 0, 4)
@@ -1103,7 +1250,6 @@ local function launchGeneralHub()
                 line1Lbl.Font = Enum.Font.GothamBold
                 line1Lbl.TextSize = 9.4
 
-                -- Baris Kedua: Nama Player (DisplayName)
                 local line2Lbl = Instance.new("TextLabel", card)
                 line2Lbl.Position = UDim2.new(0, 40, 0, 19)
                 line2Lbl.Size = UDim2.new(1, -68, 0, 14)
@@ -1118,7 +1264,6 @@ local function launchGeneralHub()
                 local hugBtnRef = nil
 
                 if not isSelf then
-                    -- Tombol Segitiga Kecil (▼ / ▲) di Ujung Kanan Box Player
                     local triBtn = Instance.new("TextButton", card)
                     triBtn.Position = UDim2.new(1, -24, 0, 9)
                     triBtn.Size = UDim2.new(0, 18, 0, 20)
@@ -1129,7 +1274,6 @@ local function launchGeneralHub()
                     triBtn.TextSize = 9
                     Instance.new("UICorner", triBtn).CornerRadius = UDim.new(0, 4)
 
-                    -- Panel Aksi (Teleport & HUG) saat Segitiga Diklik
                     local actionRow = Instance.new("Frame", card)
                     actionRow.Position = UDim2.new(0, 6, 0, 39)
                     actionRow.Size = UDim2.new(1, -12, 0, 23)
@@ -1232,7 +1376,6 @@ local function launchGeneralHub()
         task.defer(refreshOnlinePlayerList)
     end))
 
-    -- Pembaruan jarak berkala dalam satuan studs (setiap 0.35 detik saat tab Player terbuka)
     local distAcc = 0
     trackGlobalConn(RunService.Heartbeat:Connect(function(dt)
         distAcc += dt
@@ -1689,7 +1832,7 @@ local function launchGeneralHub()
     local infoPage = createTabInternal("Info", "ℹ", 99, false)
 
     AddSectionHeader(infoPage, "Informasi Hub")
-    AddInfoBanner(infoPage, "Papma Keuh Hub • Autentikasi aktif dengan perlindungan deteksi otomatis sehingga Anda bebas memilih game secara manual.", Theme.AccentDark, Theme.TextPrimary)
+    AddInfoBanner(infoPage, "Papma Keuh Hub • Dilengkapi Security Safe (Anti-Kick, Anti-Rubberband, Anti-Void) dengan pemilihan game manual.", Theme.AccentDark, Theme.TextPrimary)
 
     AddSectionHeader(infoPage, "Panduan Penggunaan")
     AddInfoBanner(infoPage, "1. Tab Umum berisi fitur gerak universal (WalkSpeed, Fly, Inf Jump, Noclip).\n2. Tab Player menampilkan daftar pemain, jarak (studs), Teleport, & HUG.\n3. Tab Game digunakan untuk mencari & memuat skrip game (tekan OK).", Theme.Border, Theme.TextMuted)
