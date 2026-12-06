@@ -9,7 +9,7 @@
     5. Kategori Umum    : WalkSpeed, Fly [F], High Infinite Jump + Tinggi Lompatan, Noclip
     6. Kategori Player  : Pemain Online + Refresh, Search, Jarak (studs),
                           Avatar 2 Baris, Segitiga (▼) Teleport, HUG & FLING
-    7. Kategori Game    : Pencarian A-Z + tombol OK untuk masuk game
+    7. Kategori Game    : Status Mode, Salin ID Place Game, Pencarian A-Z + OK
     8. Kategori Settings: Pengaturan Transparansi GUI (0% - 85%) & Hub
     ==========================================================
 ]]
@@ -179,6 +179,27 @@ local function makeDraggable(handle, target)
             target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end)
+end
+
+local function copyToClipboard(textStr)
+    local str = tostring(textStr or "")
+    local copied = false
+    pcall(function()
+        if type(setclipboard) == "function" then
+            setclipboard(str)
+            copied = true
+        elseif type(toclipboard) == "function" then
+            toclipboard(str)
+            copied = true
+        elseif type(syn) == "table" and type(syn.write_clipboard) == "function" then
+            syn.write_clipboard(str)
+            copied = true
+        elseif type(Clipboard) == "table" and type(Clipboard.set) == "function" then
+            Clipboard.set(str)
+            copied = true
+        end
+    end)
+    return copied
 end
 
 -- ======================================================
@@ -896,7 +917,6 @@ local function launchGeneralHub()
         end
 
         local now = os.clock()
-        -- Cooldown sangat singkat (0.06s) agar ketukan berturut-turut selalu responsif
         if (now - lastAirJumpTime) < 0.06 then
             return
         end
@@ -906,7 +926,6 @@ local function launchGeneralHub()
             hum.Sit = false
         end
 
-        -- Jika masih di tanah, perkuat dorongan lompat awal agar langsung tinggi tanpa mengubah properti JumpPower
         if hum.FloorMaterial ~= Enum.Material.Air then
             lastGroundedCFrame = root.CFrame
         end
@@ -967,7 +986,6 @@ local function launchGeneralHub()
                 local isFallingDownward = (root.Position.Y < lastTrackedAirCFrame.Position.Y - 4)
                     and (root.AssemblyLinearVelocity.Y < -25)
 
-                -- Deteksi tarikan paksa server (rollback mendadak > 24 studs)
                 if deltaPos > 24 and not isFallingDownward and root.AssemblyLinearVelocity.Magnitude < 90 then
                     local rotOnly = root.CFrame - root.CFrame.Position
                     root.AssemblyLinearVelocity = Vector3.new(0, 4, 0)
@@ -977,7 +995,6 @@ local function launchGeneralHub()
                 end
             end
 
-            -- Redam kecepatan jatuh ekstrem agar tidak memicu deteksi jatuh vertikal server
             local curVel = root.AssemblyLinearVelocity
             if curVel.Y < -75 then
                 root.AssemblyLinearVelocity = Vector3.new(curVel.X, -75, curVel.Z)
@@ -1229,7 +1246,6 @@ local function launchGeneralHub()
                 return
             end
 
-            -- Durasi dorongan pelontar 1.25 detik lalu otomatis kembali ke tempat asal dengan aman
             if (os.clock() - startTime) >= 1.25 then
                 stopFling(true)
                 return
@@ -1252,7 +1268,6 @@ local function launchGeneralHub()
                 return
             end
 
-            -- Jika target sudah terpelontar sangat jauh (> 160 studs), hentikan lebih cepat & kembali
             if flingSavedOriginCFrame and (tRoot.Position - flingSavedOriginCFrame.Position).Magnitude > 180 and (os.clock() - startTime) > 0.35 then
                 stopFling(true)
                 return
@@ -1262,7 +1277,6 @@ local function launchGeneralHub()
                 cHum.Sit = false
             end
 
-            -- Prediksi gerakan target + tumbukan sudut putar ekstrem untuk melontarkan target ke arah tak karuan
             spinSign = -spinSign
             local predictedPos = tRoot.Position + (tRoot.AssemblyLinearVelocity * 0.12)
             local jitterOffset = Vector3.new(
@@ -1777,13 +1791,80 @@ local function launchGeneralHub()
     end
 
     -- ======================================================
-    -- TAB 3: GAME (KATEGORI MENU TERPISAH • SEARCH A-Z + OK)
+    -- TAB 3: GAME (STATUS, SALIN PLACE ID, SEARCH A-Z + OK)
     -- ======================================================
     local gamePage = createTabInternal("Game", "🎮", 3, false)
 
     AddSectionHeader(gamePage, "Status Mode")
     local _, statusBannerLbl = AddInfoBanner(gamePage, "Status Aktif: Mode Umum (Belum ada game dipilih)", Theme.AccentDark, Theme.TextMuted)
     activeGameBannerLbl = statusBannerLbl
+
+    AddSectionHeader(gamePage, "ID Place Game")
+    local placeIdCard = Instance.new("Frame", gamePage)
+    placeIdCard.Size = UDim2.new(1, 0, 0, 38)
+    placeIdCard.BackgroundColor3 = Theme.BgCard
+    placeIdCard.BorderSizePixel = 0
+    Instance.new("UICorner", placeIdCard).CornerRadius = UDim.new(0, 7)
+    local pidStroke = Instance.new("UIStroke", placeIdCard)
+    pidStroke.Color = Theme.AccentDark
+    pidStroke.Thickness = 0.8
+
+    local pidTitleLbl = Instance.new("TextLabel", placeIdCard)
+    pidTitleLbl.Position = UDim2.new(0, 10, 0, 4)
+    pidTitleLbl.Size = UDim2.new(1, -88, 0, 14)
+    pidTitleLbl.BackgroundTransparency = 1
+    pidTitleLbl.Text = "Place ID Server Saat Ini"
+    pidTitleLbl.TextColor3 = Theme.TextPrimary
+    pidTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    pidTitleLbl.Font = Enum.Font.GothamBold
+    pidTitleLbl.TextSize = 10
+
+    local currentPlaceIdStr = tostring(game.PlaceId)
+    local pidValueBox = Instance.new("TextBox", placeIdCard)
+    pidValueBox.Position = UDim2.new(0, 10, 0, 19)
+    pidValueBox.Size = UDim2.new(1, -88, 0, 14)
+    pidValueBox.BackgroundTransparency = 1
+    pidValueBox.Text = currentPlaceIdStr
+    pidValueBox.TextColor3 = Theme.Accent
+    pidValueBox.TextXAlignment = Enum.TextXAlignment.Left
+    pidValueBox.Font = Enum.Font.GothamBlack
+    pidValueBox.TextSize = 9.5
+    pidValueBox.TextEditable = false
+    pidValueBox.ClearTextOnFocus = false
+
+    local copyPlaceIdBtn = Instance.new("TextButton", placeIdCard)
+    copyPlaceIdBtn.Position = UDim2.new(1, -76, 0.5, -10)
+    copyPlaceIdBtn.Size = UDim2.new(0, 66, 0, 20)
+    copyPlaceIdBtn.BackgroundColor3 = Theme.AccentDark
+    copyPlaceIdBtn.Text = "SALIN ID"
+    copyPlaceIdBtn.TextColor3 = Color3.new(1, 1, 1)
+    copyPlaceIdBtn.Font = Enum.Font.GothamBlack
+    copyPlaceIdBtn.TextSize = 8.6
+    Instance.new("UICorner", copyPlaceIdBtn).CornerRadius = UDim.new(0, 5)
+
+    copyPlaceIdBtn.MouseButton1Click:Connect(function()
+        local idText = tostring(game.PlaceId)
+        pidValueBox.Text = idText
+        local okCopy = copyToClipboard(idText)
+        if okCopy then
+            copyPlaceIdBtn.Text = "TERSALIN!"
+            copyPlaceIdBtn.BackgroundColor3 = Theme.Success
+        else
+            copyPlaceIdBtn.Text = "BLOK ID"
+            copyPlaceIdBtn.BackgroundColor3 = Theme.Warning
+            pcall(function()
+                pidValueBox:CaptureFocus()
+                pidValueBox.SelectionStart = 1
+                pidValueBox.CursorPosition = #idText + 1
+            end)
+        end
+        task.delay(1.1, function()
+            if copyPlaceIdBtn and copyPlaceIdBtn.Parent then
+                copyPlaceIdBtn.Text = "SALIN ID"
+                copyPlaceIdBtn.BackgroundColor3 = Theme.AccentDark
+            end
+        end)
+    end)
 
     AddSectionHeader(gamePage, "Pilih Game (Urutan A - Z)")
 
@@ -2084,7 +2165,7 @@ local function launchGeneralHub()
     AddInfoBanner(infoPage, "Papma Keuh Hub • Dilengkapi Security Safe Bypass (Anti-Kick, Remote-Flag Guard, Property Spoof, Anti-Rubberband & Anti-Void).", Theme.AccentDark, Theme.TextPrimary)
 
     AddSectionHeader(infoPage, "Panduan Penggunaan")
-    AddInfoBanner(infoPage, "1. Tab Umum: High Infinite Jump (atur Tinggi Lompatan 50-160), WalkSpeed, Fly, Noclip.\n2. Tab Player: Jarak (studs), Teleport, HUG, dan FLING untuk melontarkan pemain.\n3. Tab Game: Pencarian game A-Z + tekan OK untuk memuat.", Theme.Border, Theme.TextMuted)
+    AddInfoBanner(infoPage, "1. Tab Umum: High Infinite Jump (atur Tinggi Lompatan 50-160), WalkSpeed, Fly, Noclip.\n2. Tab Player: Jarak (studs), Teleport, HUG, dan FLING untuk melontarkan pemain.\n3. Tab Game: Salin Place ID server, pencarian game A-Z + tekan OK untuk memuat.", Theme.Border, Theme.TextMuted)
 
     AddSectionHeader(infoPage, "Pintasan Keyboard")
     AddInfoBanner(infoPage, "[RightShift] : Sembunyikan atau tampilkan GUI\n[F] : Aktifkan / matikan mode terbang", Theme.Border, Theme.TextMuted)
