@@ -128,7 +128,7 @@ destroyGuiByName(HUB_GUI_NAME)
 local GAME_CATALOG = {
     {
         Name = "Air Combat Dogfight",
-        File = "games/AirCombatDogfight.lua",
+        File = "games/WingsFight.lua",
     },
     {
         Name = "Violence Project",
