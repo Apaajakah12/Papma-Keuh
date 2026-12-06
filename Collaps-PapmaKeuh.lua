@@ -2,7 +2,7 @@
     ==========================================================
     PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA
     1. Password Gate : Wajib masukkan password (COLLAPS2026)
-    2. Basic Mode    : Pasca-password tetap di Basic Mode (tanpa PlaceId)
+    2. Mode Umum     : Tanpa auto-detect PlaceId saat awal masuk
     3. Menu Game     : Tab Info -> Search Otomatis A-Z + Tombol OK
     ==========================================================
 ]]
@@ -93,9 +93,9 @@ local function makeDraggable(handle, target)
 end
 
 -- ======================================================
--- FASE 2: ANTARMUKA BASIC HUB (TANPA AUTO-DETECT GAME)
+-- FASE 2: ANTARMUKA MODE UMUM (TANPA AUTO-DETECT GAME)
 -- ======================================================
-local function launchBasicHub()
+local function launchGeneralHub()
     destroyGuiByName(HUB_GUI_NAME)
 
     local Utils = {}
@@ -191,7 +191,7 @@ local function launchBasicHub()
     local modeBadgeLbl = Instance.new("TextLabel", modeBadge)
     modeBadgeLbl.Size = UDim2.new(1, 0, 1, 0)
     modeBadgeLbl.BackgroundTransparency = 1
-    modeBadgeLbl.Text = "BASIC MODE"
+    modeBadgeLbl.Text = "MODE UMUM"
     modeBadgeLbl.TextColor3 = Theme.Accent
     modeBadgeLbl.Font = Enum.Font.GothamBlack
     modeBadgeLbl.TextSize = 9.5
@@ -578,42 +578,42 @@ local function launchBasicHub()
     end
 
     -- ======================================================
-    -- TAB 1: PLAYER (MODE BASIC AWAL)
+    -- TAB 1: PLAYER (MODE UMUM)
     -- ======================================================
     local playerPage = createTabInternal("Player", "👤", 1, false)
-    local basicPlayerElements = {}
-    local basicSpeedEnabled = false
-    local basicWalkSpeed = 24
-    local basicFlyEnabled = false
-    local basicFlySpeed = 48
-    local basicFlyConn = nil
-    local basicInfJump = false
-    local basicNoclip = false
+    local generalPlayerElements = {}
+    local generalSpeedEnabled = false
+    local generalWalkSpeed = 24
+    local generalFlyEnabled = false
+    local generalFlySpeed = 48
+    local generalFlyConn = nil
+    local generalInfJump = false
+    local generalNoclip = false
     local customFlyToggleFn = nil
 
-    local function registerBasicElement(inst)
-        if inst then table.insert(basicPlayerElements, inst) end
+    local function registerGeneralElement(inst)
+        if inst then table.insert(generalPlayerElements, inst) end
         return inst
     end
 
-    local function stopBasicFly()
-        basicFlyEnabled = false
-        if basicFlyConn then basicFlyConn:Disconnect(); basicFlyConn = nil end
+    local function stopGeneralFly()
+        generalFlyEnabled = false
+        if generalFlyConn then generalFlyConn:Disconnect(); generalFlyConn = nil end
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hum then hum.PlatformStand = false end
     end
 
-    local function startBasicFly()
-        stopBasicFly()
+    local function startGeneralFly()
+        stopGeneralFly()
         local char = player.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not root or not hum then return end
-        basicFlyEnabled = true
+        generalFlyEnabled = true
         hum.PlatformStand = true
-        basicFlyConn = RunService.RenderStepped:Connect(function(dt)
-            if not basicFlyEnabled or not root or not root.Parent then stopBasicFly(); return end
+        generalFlyConn = RunService.RenderStepped:Connect(function(dt)
+            if not generalFlyEnabled or not root or not root.Parent then stopGeneralFly(); return end
             local cam = workspace.CurrentCamera
             if not cam then return end
             local dir = Vector3.zero
@@ -626,86 +626,86 @@ local function launchBasicHub()
                 dir -= Vector3.new(0, 1, 0)
             end
             if dir.Magnitude > 0 then
-                root.CFrame += dir.Unit * basicFlySpeed * dt
+                root.CFrame += dir.Unit * generalFlySpeed * dt
             end
             root.AssemblyLinearVelocity = Vector3.zero
             root.AssemblyAngularVelocity = Vector3.zero
         end)
     end
 
-    local function buildBasicPlayerUI()
-        for _, inst in ipairs(basicPlayerElements) do
+    local function buildGeneralPlayerUI()
+        for _, inst in ipairs(generalPlayerElements) do
             if inst and inst.Parent then inst:Destroy() end
         end
-        table.clear(basicPlayerElements)
+        table.clear(generalPlayerElements)
 
-        local bannerCard = AddInfoBanner(playerPage, "Mode Basic Aktif • Buka tab Info -> Menu Game untuk memilih game.", Theme.AccentDark, Theme.Accent)
-        registerBasicElement(bannerCard)
+        local bannerCard = AddInfoBanner(playerPage, "Mode Umum Aktif • Buka tab Info -> Menu Game untuk memilih game.", Theme.AccentDark, Theme.Accent)
+        registerGeneralElement(bannerCard)
 
-        registerBasicElement(AddSectionHeader(playerPage, "Fitur Basic • Gerak Dasar"))
+        registerGeneralElement(AddSectionHeader(playerPage, "Gerak Dasar"))
 
-        local _, speedCard = AddToggle(playerPage, "Basic WalkSpeed", "Kecepatan jalan standar (Mode Basic)", false, function(s)
-            basicSpeedEnabled = s
+        local _, speedCard = AddToggle(playerPage, "WalkSpeed", "Kecepatan jalan standar", false, function(s)
+            generalSpeedEnabled = s
             local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-            if hum then hum.WalkSpeed = s and basicWalkSpeed or 16 end
+            if hum then hum.WalkSpeed = s and generalWalkSpeed or 16 end
         end)
-        registerBasicElement(speedCard)
+        registerGeneralElement(speedCard)
 
-        registerBasicElement(AddSlider(playerPage, "Basic Speed Value", 16, 60, 24, "WS", function(v)
-            basicWalkSpeed = v
-            if basicSpeedEnabled then
+        registerGeneralElement(AddSlider(playerPage, "Kecepatan Jalan", 16, 60, 24, "WS", function(v)
+            generalWalkSpeed = v
+            if generalSpeedEnabled then
                 local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-                if hum then hum.WalkSpeed = basicWalkSpeed end
+                if hum then hum.WalkSpeed = generalWalkSpeed end
             end
         end))
 
-        local _, flyCard = AddToggle(playerPage, "Basic Fly [F]", "Terbang dasar mode universal", false, function(s)
-            if s then startBasicFly() else stopBasicFly() end
+        local _, flyCard = AddToggle(playerPage, "Fly [F]", "Terbang mode universal", false, function(s)
+            if s then startGeneralFly() else stopGeneralFly() end
         end)
-        registerBasicElement(flyCard)
+        registerGeneralElement(flyCard)
 
-        registerBasicElement(AddSlider(playerPage, "Basic Fly Speed", 16, 120, 48, "SPD", function(v)
-            basicFlySpeed = v
+        registerGeneralElement(AddSlider(playerPage, "Kecepatan Terbang", 16, 120, 48, "SPD", function(v)
+            generalFlySpeed = v
         end))
 
-        local _, jumpCard = AddToggle(playerPage, "Basic Infinite Jump", "Lompat bebas di udara", false, function(s)
-            basicInfJump = s
+        local _, jumpCard = AddToggle(playerPage, "Infinite Jump", "Lompat bebas di udara", false, function(s)
+            generalInfJump = s
         end)
-        registerBasicElement(jumpCard)
+        registerGeneralElement(jumpCard)
 
-        local _, noclipCard = AddToggle(playerPage, "Basic Noclip", "Tembus tembok sederhana", false, function(s)
-            basicNoclip = s
+        local _, noclipCard = AddToggle(playerPage, "Noclip", "Tembus tembok sederhana", false, function(s)
+            generalNoclip = s
             if not s and player.Character then
                 for _, p in ipairs(player.Character:GetDescendants()) do
                     if p:IsA("BasePart") then p.CanCollide = true end
                 end
             end
         end)
-        registerBasicElement(noclipCard)
+        registerGeneralElement(noclipCard)
     end
 
-    local function clearBasicPlayerElements()
-        basicSpeedEnabled = false
-        basicInfJump = false
-        basicNoclip = false
-        stopBasicFly()
-        for _, inst in ipairs(basicPlayerElements) do
+    local function clearGeneralPlayerElements()
+        generalSpeedEnabled = false
+        generalInfJump = false
+        generalNoclip = false
+        stopGeneralFly()
+        for _, inst in ipairs(generalPlayerElements) do
             if inst and inst.Parent then inst:Destroy() end
         end
-        table.clear(basicPlayerElements)
+        table.clear(generalPlayerElements)
     end
 
-    buildBasicPlayerUI()
+    buildGeneralPlayerUI()
 
     trackGlobalConn(UserInputService.JumpRequest:Connect(function()
-        if basicInfJump and player.Character then
+        if generalInfJump and player.Character then
             local hum = player.Character:FindFirstChildOfClass("Humanoid")
             if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
         end
     end))
 
     trackGlobalConn(RunService.Stepped:Connect(function()
-        if basicNoclip and player.Character then
+        if generalNoclip and player.Character then
             for _, p in ipairs(player.Character:GetDescendants()) do
                 if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
             end
@@ -719,8 +719,8 @@ local function launchBasicHub()
         elseif input.KeyCode == Enum.KeyCode.F then
             if type(customFlyToggleFn) == "function" then
                 customFlyToggleFn()
-            elseif #basicPlayerElements > 0 then
-                if basicFlyEnabled then stopBasicFly() else startBasicFly() end
+            elseif #generalPlayerElements > 0 then
+                if generalFlyEnabled then stopGeneralFly() else startGeneralFly() end
             end
         end
     end))
@@ -795,7 +795,7 @@ local function launchBasicHub()
             __newindex = function(_, k, v)
                 profileState[k] = v
                 if k == "IncludeBasic" and v == false then
-                    clearBasicPlayerElements()
+                    clearGeneralPlayerElements()
                 end
             end
         })
@@ -856,17 +856,17 @@ local function launchBasicHub()
     AddActionButton(settingsPage, "Reset Posisi GUI", "Kembalikan jendela ke tengah layar", "CENTER", Theme.AccentDark, function()
         mainFrame.Position = UDim2.new(0.5, -255, 0.5, -170)
     end)
-    AddActionButton(settingsPage, "Kembali ke Basic Mode", "Matikan skrip game aktif & pulihkan fitur dasar", "BASIC", Theme.Warning, function()
+    AddActionButton(settingsPage, "Kembali ke Mode Umum", "Matikan skrip game aktif & pulihkan fitur umum", "UMUM", Theme.Warning, function()
         unloadCurrentGameModule()
-        buildBasicPlayerUI()
-        modeBadgeLbl.Text = "BASIC MODE"
+        buildGeneralPlayerUI()
+        modeBadgeLbl.Text = "MODE UMUM"
         modeBadgeLbl.TextColor3 = Theme.Accent
         modeBadgeStroke.Color = Theme.AccentDark
         selectTab("Player")
     end)
     AddActionButton(settingsPage, "Unload & Tutup Hub", "Matikan semua fitur dan hapus GUI dari layar", "UNLOAD", Theme.Danger, function()
         unloadCurrentGameModule()
-        clearBasicPlayerElements()
+        clearGeneralPlayerElements()
         for _, conn in ipairs(globalConnections) do
             if conn and conn.Connected then pcall(function() conn:Disconnect() end) end
         end
@@ -1049,7 +1049,7 @@ local function launchBasicHub()
 
     closeBtn.MouseButton1Click:Connect(function()
         unloadCurrentGameModule()
-        clearBasicPlayerElements()
+        clearGeneralPlayerElements()
         for _, conn in ipairs(globalConnections) do
             if conn and conn.Connected then pcall(function() conn:Disconnect() end) end
         end
@@ -1057,12 +1057,12 @@ local function launchBasicHub()
         if screenGui and screenGui.Parent then screenGui:Destroy() end
     end)
 
-    -- Awal masuk tetap pada Tab Player (Basic Mode)
+    -- Awal masuk tetap pada Tab Player (Mode Umum)
     selectTab("Player")
 end
 
 -- ======================================================
--- FASE 1: GERBANG PASSWORD SEBELUM MASUK BASIC HUB
+-- FASE 1: GERBANG PASSWORD SEBELUM MASUK MODE UMUM
 -- ======================================================
 local function showPasswordGate()
     local gateGui = Instance.new("ScreenGui")
@@ -1119,7 +1119,7 @@ local function showPasswordGate()
     descLbl.Position = UDim2.new(0, 16, 0, 42)
     descLbl.Size = UDim2.new(1, -32, 0, 16)
     descLbl.BackgroundTransparency = 1
-    descLbl.Text = "Masukkan password untuk mengakses Basic Hub:"
+    descLbl.Text = "Masukkan password untuk mengakses Papma Keuh:"
     descLbl.TextColor3 = Theme.TextPrimary
     descLbl.TextXAlignment = Enum.TextXAlignment.Left
     descLbl.Font = Enum.Font.GothamMedium
@@ -1168,11 +1168,11 @@ local function showPasswordGate()
         if entered == REQUIRED_PASSWORD then
             verified = true
             feedbackLbl.TextColor3 = Theme.Success
-            feedbackLbl.Text = "Password benar! Membuka Basic Hub..."
+            feedbackLbl.Text = "Password benar! Membuka Mode Umum..."
             passStroke.Color = Theme.Success
             task.delay(0.25, function()
                 if gateGui and gateGui.Parent then gateGui:Destroy() end
-                launchBasicHub()
+                launchGeneralHub()
             end)
         else
             feedbackLbl.TextColor3 = Theme.Danger
