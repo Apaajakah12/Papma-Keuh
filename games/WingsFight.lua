@@ -3,7 +3,8 @@
     PAPMA KEUH MODULE — WINGS FIGHT (PLACE ID: 88661816960259)
     Fitur:
     1. Auto Shoot    : 1-Target Auto-Lock + Auto Shoot otomatis
-                       (mendukung kontrol Mobile & PC)
+                       (aman saat di Hangar/Matchmaking,
+                       mendukung Mobile & PC)
     2. Airplanes ESP : Nama Player aktif (biru) & Bot (BOT) (oranye)
                        beserta jarak meter (m)
     ==========================================================
@@ -26,53 +27,51 @@ return function(ctx)
     local COLOR_PLAYER_BLUE = Color3.fromRGB(30, 175, 255)
     local COLOR_BOT_ORANGE  = Color3.fromRGB(255, 170, 35)
     local STUDS_TO_METERS   = 0.28
-    local AUTO_FIRE_CD      = 0.16
-    local PULSE_DURATION    = 0.05
+    local AUTO_FIRE_CD      = 0.18
+    local PULSE_DURATION    = 0.045
 
     local lockedTarget = nil
     local lastAutoFireTime = 0
     local isMouseHeld = false
-    local activeMobileButton = nil
-    local mobileBtnDown = false
+    local inArenaStreak = 0
 
     -- ======================================================
-    -- DETEKSI PLATFORM & TOMBOL TEMBAK MOBILE
+    -- DETEKSI PLATFORM & KONTROL AUTO-FIRE AMAN (HP & PC)
     -- ======================================================
-    local function isTouchDevice()
-        local ok, touch = pcall(function()
-            return UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-        end)
-        if ok and touch then
-            return true
-        end
-        return UserInputService.TouchEnabled
+    local function isTouchOnlyDevice()
+        local okTouch = pcall(function() return UserInputService.TouchEnabled end)
+        local okMouse = pcall(function() return UserInputService.MouseEnabled end)
+        return (okTouch and UserInputService.TouchEnabled) and not (okMouse and UserInputService.MouseEnabled)
     end
 
     local MOBILE_FIRE_HINTS = {
         "fire", "shoot", "attack", "weapon", "gun", "cannon", "missile", "rocket", "lmb"
     }
 
-    local MOBILE_IGNORE_HINTS = {
+    local MOBILE_BLOCK_HINTS = {
+        "fight", "battle", "bertarung", "play", "start", "match", "hangar",
         "close", "exit", "leave", "menu", "setting", "shop", "buy", "chat",
-        "map", "camera", "zoom", "jump", "brake", "throttle", "steer", "pause", "respawn"
+        "map", "camera", "zoom", "jump", "brake", "throttle", "steer", "pause", "respawn", "task"
     }
 
-    local function findMobileFireButton()
+    local function findValidMobileFireButton()
         local pg = player:FindFirstChildOfClass("PlayerGui")
         if not pg then return nil end
 
+        local cam = Workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
         local bestBtn = nil
         local bestScore = 0
 
         for _, desc in ipairs(pg:GetDescendants()) do
             if desc:IsA("ImageButton") or desc:IsA("TextButton") then
-                if desc.Visible and desc.Active and desc.AbsoluteSize.X > 16 and desc.AbsoluteSize.Y > 16 then
+                if desc.Visible and desc.Active and desc.AbsoluteSize.X >= 24 and desc.AbsoluteSize.Y >= 24 then
                     local nameLow = desc.Name:lower()
                     local textLow = (desc:IsA("TextButton") and desc.Text:lower()) or ""
                     local combined = nameLow .. " " .. textLow
 
                     local blocked = false
-                    for _, bad in ipairs(MOBILE_IGNORE_HINTS) do
+                    for _, bad in ipairs(MOBILE_BLOCK_HINTS) do
                         if combined:find(bad, 1, true) then
                             blocked = true
                             break
@@ -86,11 +85,13 @@ return function(ctx)
                                 score += 10
                             end
                         end
-                        -- Tombol aksi mobile umumnya berada di sisi kanan bawah layar
-                        local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+
+                        -- Batasi area tombol aksi tembak ke bagian kanan bawah layar (hindari area atas/tengah tombol bertarung)
                         local center = desc.AbsolutePosition + (desc.AbsoluteSize * 0.5)
-                        if center.X > vp.X * 0.55 and center.Y > vp.Y * 0.35 then
-                            score += 4
+                        if center.X >= vp.X * 0.62 and center.Y >= vp.Y * 0.45 then
+                            score += 5
+                        elseif center.Y < vp.Y * 0.35 then
+                            score = 0
                         end
 
                         if score > bestScore then
@@ -103,19 +104,6 @@ return function(ctx)
         end
 
         return bestBtn
-    end
-
-    -- ======================================================
-    -- KONTROL AUTO-FIRE (MOBILE & PC)
-    -- ======================================================
-    local function releaseMobileButton()
-        if activeMobileButton and mobileBtnDown then
-            pcall(function()
-                activeMobileButton:Fire("MouseButton1Up", activeMobileButton.AbsolutePosition.X, activeMobileButton.AbsolutePosition.Y)
-            end)
-        end
-        mobileBtnDown = false
-        activeMobileButton = nil
     end
 
     local function releaseMouseFire()
@@ -131,7 +119,6 @@ return function(ctx)
     end
 
     local function releaseAllFireTriggers()
-        releaseMobileButton()
         releaseMouseFire()
     end
 
@@ -142,28 +129,22 @@ return function(ctx)
         end
         lastAutoFireTime = now
 
-        if isTouchDevice() then
-            local btn = findMobileFireButton()
+        if isTouchOnlyDevice() then
+            local btn = findValidMobileFireButton()
             if btn then
-                releaseMobileButton()
-                activeMobileButton = btn
-                mobileBtnDown = true
-                pcall(function()
-                    btn:Fire("MouseButton1Down", btn.AbsolutePosition.X + btn.AbsoluteSize.X * 0.5, btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5)
-                end)
                 pcall(function()
                     btn:Activate()
                 end)
-                task.delay(PULSE_DURATION, releaseMobileButton)
                 return
             end
 
-            -- Fallback sentuhan layar bila tombol HUD khusus tidak terdeteksi
+            -- Fallback sentuh aman di sudut kanan bawah (jauh dari tombol "UNTUK BERTARUNG!")
             pcall(function()
                 local vim = game:GetService("VirtualInputManager")
-                local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-                local tx = math.floor(vp.X * 0.82)
-                local ty = math.floor(vp.Y * 0.72)
+                local cam = Workspace.CurrentCamera
+                local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+                local tx = math.floor(vp.X * 0.86)
+                local ty = math.floor(vp.Y * 0.78)
                 vim:SendTouchEvent(1, Enum.UserInputState.Begin.Value, tx, ty)
                 task.delay(PULSE_DURATION, function()
                     pcall(function()
@@ -194,17 +175,18 @@ return function(ctx)
 
     local _, statusBannerLbl = ctx.AddInfoBanner(
         page,
-        "Wings Fight • 1-Target Auto-Lock & Auto Shoot (Mobile & PC) Siap.",
+        "Wings Fight • 1-Target Auto-Lock & Auto Shoot (HP & PC) Siap.",
         ctx.Theme.AccentDark,
         ctx.Theme.Accent
     )
 
     ctx.AddSectionHeader(page, "Wings Fight")
 
-    ctx.AddToggle(page, "Auto Shoot", "1-Target Auto-Lock & menembak otomatis (Mobile & PC)", false, function(v)
+    ctx.AddToggle(page, "Auto Shoot", "1-Target Auto-Lock & menembak otomatis saat di arena", false, function(v)
         state.AutoShootEnabled = v
         if not v then
             lockedTarget = nil
+            inArenaStreak = 0
             releaseAllFireTriggers()
             if statusBannerLbl then
                 statusBannerLbl.TextColor3 = ctx.Theme.Accent
@@ -218,7 +200,7 @@ return function(ctx)
     end)
 
     -- ======================================================
-    -- PEMETAAN PESAWAT LOKAL & TARGET
+    -- PEMETAAN PESAWAT LOKAL, STATUS ARENA & TARGET
     -- ======================================================
     local AIRCRAFT_PART_HINTS = {
         "fuselage", "propeller", "wing", "leftwing", "rightwing",
@@ -326,6 +308,32 @@ return function(ctx)
         end
 
         return nil
+    end
+
+    -- Memastikan pemain benar-benar sedang terbang di arena (bukan di menu Hangar / matchmaking)
+    local function isTrulyInCombatArena(localPlane)
+        if not localPlane or not localPlane.Parent then
+            return false
+        end
+        local char = player.Character
+        if not char or not char.Parent then
+            return false
+        end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hum or hum.Health <= 0 then
+            return false
+        end
+        local root = getModelMainPart(localPlane)
+        if not root or not root.Parent then
+            return false
+        end
+        -- Di Hangar, pesawat pajangan umumnya diam/berjarak sangat dekat dengan kamera UI
+        local cam = Workspace.CurrentCamera
+        if not cam then
+            return false
+        end
+        local hasSeatOrFlight = (hum.SeatPart ~= nil) or (root.AssemblyLinearVelocity.Magnitude > 12)
+        return hasSeatOrFlight
     end
 
     local function hasAircraftStructure(model)
@@ -685,7 +693,7 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- 1-TARGET AUTO-LOCK & RAYCAST AIM REDIRECT
+    -- 1-TARGET AUTO-LOCK & RAYCAST AIM REDIRECT (ARENA ONLY)
     -- ======================================================
     local rayHookInstalled = false
     if not rayHookInstalled then
@@ -695,7 +703,7 @@ return function(ctx)
                 local oldNamecall
                 oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
                     local method = getnamecallmethod()
-                    if not checkcaller() and state.AutoShootEnabled and self == Workspace and method == "Raycast" then
+                    if not checkcaller() and state.AutoShootEnabled and inArenaStreak >= 12 and self == Workspace and method == "Raycast" then
                         if lockedTarget and lockedTarget.Model and lockedTarget.Model.Parent then
                             local origin, direction, rayParams = ...
                             if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" and direction.Magnitude > 25 then
@@ -763,14 +771,28 @@ return function(ctx)
         end
 
         if not state.AutoShootEnabled then
+            inArenaStreak = 0
             return
         end
 
-        if not localPlane then
+        -- Gerbang ketat: jangan pernah memicu input saat di Hangar / matchmaking / baru spawn
+        if not isTrulyInCombatArena(localPlane) then
+            inArenaStreak = 0
+            lockedTarget = nil
             releaseAllFireTriggers()
             if statusBannerLbl then
                 statusBannerLbl.TextColor3 = ctx.Theme.TextMuted
-                statusBannerLbl.Text = "Menunggu pesawat masuk ke arena..."
+                statusBannerLbl.Text = "Menunggu masuk arena pertempuran..."
+            end
+            return
+        end
+
+        inArenaStreak = math.min(inArenaStreak + 1, 1000)
+        if inArenaStreak < 12 then
+            releaseAllFireTriggers()
+            if statusBannerLbl then
+                statusBannerLbl.TextColor3 = ctx.Theme.TextMuted
+                statusBannerLbl.Text = "Menstabilkan posisi pesawat di arena..."
             end
             return
         end
@@ -802,7 +824,7 @@ return function(ctx)
                 "LOCKED: %s (%d m) • Auto Shoot %s",
                 target.DisplayName,
                 meters,
-                isTouchDevice() and "Mobile" or "PC"
+                isTouchOnlyDevice() and "Mobile" or "PC"
             )
         end
 
@@ -813,6 +835,7 @@ return function(ctx)
         state.AutoShootEnabled = false
         state.EspEnabled = false
         lockedTarget = nil
+        inArenaStreak = 0
         releaseAllFireTriggers()
         for key in pairs(espCache) do
             removeEspItem(key)
