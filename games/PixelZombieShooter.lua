@@ -3,9 +3,8 @@
     PAPMA KEUH MODULE — PIXEL ZOMBIE SHOOTER (2D ENGINE)
     Place ID: 133429828096108 (Lobby) & 134888121143501 (Arena)
     Arsitektur Target:
-    - PlayerGui (GameView.World.Players & GameGround.World.Shade)
-    - ReplicatedStorage.Shared.MapGeometry (Data-Level Noclip, Zero Freeze)
-    - ReplicatedStorage.Shared.Defs.Player & Stats (Speed Boost)
+    - ReplicatedStorage.Shared.MapGeometry:resolvePlayer (Noclip & Speed)
+    - PlayerGui.GameView.World.Players (UIPadding Hover Lift)
     - ReplicatedStorage.Shared.Defs.Guns & GunLoops (Ultra Rapid Fire)
     ==========================================================
 ]]
@@ -56,194 +55,232 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- 1. DATA-LEVEL NOCLIP MAPGEOMETRY (TANPA HOOK FUNGSI)
+    -- 1. HOOK MAPGEOMETRY:RESOLVEPLAYER (NOCLIP & SPEED BOOST)
     -- ======================================================
-    local backedUpGeoTables = {}
-    local backedUpGeoBounds = {}
+    local mapGeoHooked = false
 
-    local OBSTACLE_TABLE_KEYS = {
-        walls = true, wall = true, segments = true, rects = true,
-        boxes = true, colliders = true, collision = true, obstacles = true,
-        barriers = true, blockers = true, edges = true, solids = true,
-        pits = true, voids = true, holes = true, gaps = true,
-        nowalk = true, blocked = true, bounds = true, polygons = true
-    }
-
-    local MIN_BOUND_KEYS = { minx = true, miny = true, left = true, top = true, x1 = true, y1 = true }
-    local MAX_BOUND_KEYS = { maxx = true, maxy = true, right = true, bottom = true, x2 = true, y2 = true }
-
-    local function isMapGeoTable(tbl)
-        if type(tbl) ~= "table" then return false end
-        local hits = 0
-        for k, v in pairs(tbl) do
-            if type(k) == "string" then
-                local low = k:lower()
-                if OBSTACLE_TABLE_KEYS[low] and type(v) == "table" then
-                    hits += 1
-                elseif (MIN_BOUND_KEYS[low] or MAX_BOUND_KEYS[low]) and type(v) == "number" then
-                    hits += 1
+    local function isCallerEnemyOrProjectile()
+        if type(debug) ~= "table" or type(debug.info) ~= "function" then
+            return false
+        end
+        for level = 2, 6 do
+            local okS, s = pcall(debug.info, level, "s")
+            if okS and type(s) == "string" then
+                local low = s:lower()
+                if low:find("localcontroller", 1, true)
+                    or low:find("controls", 1, true)
+                    or low:find("player", 1, true)
+                then
+                    return false
+                elseif low:find("enemy", 1, true)
+                    or low:find("zombie", 1, true)
+                    or low:find("bullet", 1, true)
+                    or low:find("projectile", 1, true)
+                    or low:find("boss", 1, true)
+                    or low:find("mob", 1, true)
+                then
+                    return true
                 end
             end
         end
-        return hits >= 1
+        return false
     end
 
-    local function applyDataNoclip(enable)
-        if enable then
-            local candidates = {}
-            local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
-            if sharedFolder then
-                local mg = safeRequire(sharedFolder:FindFirstChild("MapGeometry"))
-                local pl = safeRequire(sharedFolder:FindFirstChild("Platformer"))
-                if type(mg) == "table" then table.insert(candidates, mg) end
-                if type(pl) == "table" then table.insert(candidates, pl) end
-            end
-
-            if type(getgc) == "function" then
-                local ok, gcList = pcall(getgc, true)
-                if ok and type(gcList) == "table" then
-                    for _, obj in ipairs(gcList) do
-                        if type(obj) == "table" and isMapGeoTable(obj) then
-                            table.insert(candidates, obj)
-                        end
-                    end
+    local function computeDesiredStep(a1, a2, a3, a4, mult)
+        mult = mult or 1
+        -- Pola Vector2: (pos, deltaOrTarget, ...)
+        if typeof(a1) == "Vector2" then
+            if typeof(a2) == "Vector2" then
+                local isDelta = (a2.Magnitude <= 60) and ((a1 - a2).Magnitude > 60)
+                if isDelta then
+                    return a1 + (a2 * mult), true
+                else
+                    local delta = a2 - a1
+                    return a1 + (delta * mult), true
                 end
             end
-
-            for _, tbl in ipairs(candidates) do
-                if makeTableWritable(tbl) then
-                    for k, v in pairs(tbl) do
-                        if type(k) == "string" then
-                            local low = k:lower()
-                            if OBSTACLE_TABLE_KEYS[low] and type(v) == "table" and #v > 0 then
-                                local exists = false
-                                for _, entry in ipairs(backedUpGeoTables) do
-                                    if entry.tbl == tbl and entry.key == k then
-                                        exists = true
-                                        break
-                                    end
-                                end
-                                if not exists then
-                                    table.insert(backedUpGeoTables, { tbl = tbl, key = k, orig = v })
-                                    pcall(function() tbl[k] = {} end)
-                                end
-                            elseif MIN_BOUND_KEYS[low] and type(v) == "number" and v > -50000 then
-                                local exists = false
-                                for _, entry in ipairs(backedUpGeoBounds) do
-                                    if entry.tbl == tbl and entry.key == k then
-                                        exists = true
-                                        break
-                                    end
-                                end
-                                if not exists then
-                                    table.insert(backedUpGeoBounds, { tbl = tbl, key = k, orig = v })
-                                    pcall(function() tbl[k] = -50000 end)
-                                end
-                            elseif MAX_BOUND_KEYS[low] and type(v) == "number" and v < 50000 then
-                                local exists = false
-                                for _, entry in ipairs(backedUpGeoBounds) do
-                                    if entry.tbl == tbl and entry.key == k then
-                                        exists = true
-                                        break
-                                    end
-                                end
-                                if not exists then
-                                    table.insert(backedUpGeoBounds, { tbl = tbl, key = k, orig = v })
-                                    pcall(function() tbl[k] = 50000 end)
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        else
-            for _, entry in ipairs(backedUpGeoTables) do
-                pcall(function()
-                    if makeTableWritable(entry.tbl) then
-                        entry.tbl[entry.key] = entry.orig
-                    end
-                end)
-            end
-            table.clear(backedUpGeoTables)
-
-            for _, entry in ipairs(backedUpGeoBounds) do
-                pcall(function()
-                    if makeTableWritable(entry.tbl) then
-                        entry.tbl[entry.key] = entry.orig
-                    end
-                end)
-            end
-            table.clear(backedUpGeoBounds)
+            return a1, true
         end
+
+        -- Pola Angka 4 argumen: (x, y, dx, dy) atau (x, y, targetX, targetY)
+        if type(a1) == "number" and type(a2) == "number" and type(a3) == "number" and type(a4) == "number" then
+            local isDelta = (math.abs(a3) <= 60 and math.abs(a4) <= 60)
+                and (math.abs(a1 - a3) > 60 or math.abs(a2 - a4) > 60)
+            if isDelta then
+                return a1 + (a3 * mult), a2 + (a4 * mult), false
+            else
+                local dx = a3 - a1
+                local dy = a4 - a2
+                return a1 + (dx * mult), a2 + (dy * mult), false
+            end
+        end
+
+        -- Pola Angka 2 argumen: (x, y, radius?)
+        if type(a1) == "number" and type(a2) == "number" then
+            return a1, a2, false
+        end
+
+        return nil
     end
 
-    -- ======================================================
-    -- 2. SPEED BOOST BERBASIS DATA (DEFS.PLAYER & STATS)
-    -- ======================================================
-    local backupSpeedStats = {}
-
-    local SPEED_KEYS = {
-        speed = true, walkspeed = true, movespeed = true,
-        runspeed = true, basespeed = true, maxspeed = true,
-        dashspeed = true, speedmult = true, movespeedmult = true
-    }
-
-    local function applySpeedPatch(enable)
+    local function installMapGeometryHooks()
+        if mapGeoHooked then return end
         local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
-        if not sharedFolder then return end
+        local mapGeoMod = sharedFolder and sharedFolder:FindFirstChild("MapGeometry")
+        local mapGeo = safeRequire(mapGeoMod)
+        if type(mapGeo) ~= "table" then return end
 
-        local defsFolder = sharedFolder:FindFirstChild("Defs")
-        local targets = {
-            safeRequire(defsFolder and defsFolder:FindFirstChild("Player")),
-            safeRequire(sharedFolder:FindFirstChild("Stats")),
-        }
+        mapGeoHooked = true
+        local targets = { mapGeo }
+        if type(mapGeo.__index) == "table" and mapGeo.__index ~= mapGeo then
+            table.insert(targets, mapGeo.__index)
+        end
 
-        local function walkSpeedTable(tbl, prefix)
-            if type(tbl) ~= "table" then return end
+        for _, tbl in ipairs(targets) do
             makeTableWritable(tbl)
-            for k, v in pairs(tbl) do
-                local keyStr = tostring(k)
-                local fullKey = prefix .. "." .. keyStr
-                if type(v) == "table" then
-                    walkSpeedTable(v, fullKey)
-                elseif type(v) == "number" then
-                    local low = keyStr:lower()
-                    if SPEED_KEYS[low] and v > 0 and v < 5000 then
-                        if enable then
-                            if backupSpeedStats[fullKey] == nil then
-                                backupSpeedStats[fullKey] = { tbl = tbl, key = k, val = v }
+
+            -- A. Hook metode utama pergerakan pemain: resolvePlayer & keepOnFloor
+            for _, moveFnName in ipairs({ "resolvePlayer", "keepOnFloor", "walkTo", "walkLine" }) do
+                local origFn = tbl[moveFnName]
+                if type(origFn) == "function" then
+                    local wrappedMove = function(self, a1, a2, a3, a4, a5, ...)
+                        local flyOn = state.PixelFlyEnabled
+                        local spdOn = state.SpeedBoostEnabled
+
+                        if not flyOn and not spdOn then
+                            return origFn(self, a1, a2, a3, a4, a5, ...)
+                        end
+
+                        local mult = spdOn and state.SpeedMultiplier or 1
+
+                        -- Jika hanya Speed Boost yang aktif (Noclip mati): kalikan langkah lalu tetap lewatkan ke origFn agar dinding tetap solid
+                        if not flyOn and spdOn then
+                            if typeof(a1) == "Vector2" and typeof(a2) == "Vector2" then
+                                local targetVec = computeDesiredStep(a1, a2, nil, nil, mult)
+                                local isDelta = (a2.Magnitude <= 60) and ((a1 - a2).Magnitude > 60)
+                                local nextArg2 = isDelta and (a2 * mult) or targetVec
+                                return origFn(self, a1, nextArg2, a3, a4, a5, ...)
+                            elseif type(a1) == "number" and type(a2) == "number" and type(a3) == "number" and type(a4) == "number" then
+                                local tx, ty = computeDesiredStep(a1, a2, a3, a4, mult)
+                                local isDelta = (math.abs(a3) <= 60 and math.abs(a4) <= 60)
+                                    and (math.abs(a1 - a3) > 60 or math.abs(a2 - a4) > 60)
+                                if isDelta then
+                                    return origFn(self, a1, a2, a3 * mult, a4 * mult, a5, ...)
+                                else
+                                    return origFn(self, a1, a2, tx, ty, a5, ...)
+                                end
                             end
-                            pcall(function()
-                                tbl[k] = backupSpeedStats[fullKey].val * state.SpeedMultiplier
-                            end)
+                            return origFn(self, a1, a2, a3, a4, a5, ...)
+                        end
+
+                        -- Jika Pixel Hover-Fly (Noclip) aktif: jalankan origFn untuk menjaga state peta tetap sinkron, lalu kembalikan koordinat bebas hambatan
+                        local r1, r2, r3, r4 = origFn(self, a1, a2, a3, a4, a5, ...)
+                        local tx, ty, isVec2 = computeDesiredStep(a1, a2, a3, a4, mult)
+                        if isVec2 and typeof(tx) == "Vector2" then
+                            return tx, r2, r3, r4
+                        elseif type(tx) == "number" and type(ty) == "number" then
+                            return tx, ty, r3, r4
+                        end
+                        return r1, r2, r3, r4
+                    end
+
+                    if type(hookfunction) == "function" then
+                        local okH, old = pcall(hookfunction, origFn, wrappedMove)
+                        if okH and old then
+                            origFn = old
                         else
-                            local saved = backupSpeedStats[fullKey]
-                            if saved then
-                                pcall(function() saved.tbl[saved.key] = saved.val end)
+                            pcall(function() tbl[moveFnName] = wrappedMove end)
+                        end
+                    else
+                        pcall(function() tbl[moveFnName] = wrappedMove end)
+                    end
+                end
+            end
+
+            -- B. Hook fungsi pendorong keluar tembok agar tidak menarik balik pemain saat Noclip aktif
+            for _, pushFnName in ipairs({ "pushOut", "pushOutOfTiles", "pushOutBlockers", "pushOutOfBox", "unstick" }) do
+                local origPush = tbl[pushFnName]
+                if type(origPush) == "function" then
+                    local wrappedPush = function(self, a1, a2, ...)
+                        if state.PixelFlyEnabled and not isCallerEnemyOrProjectile() then
+                            if typeof(a1) == "Vector2" then
+                                return a1
+                            elseif type(a1) == "number" and type(a2) == "number" then
+                                return a1, a2
                             end
                         end
+                        return origPush(self, a1, a2, ...)
+                    end
+
+                    if type(hookfunction) == "function" then
+                        local okH, old = pcall(hookfunction, origPush, wrappedPush)
+                        if okH and old then
+                            origPush = old
+                        else
+                            pcall(function() tbl[pushFnName] = wrappedPush end)
+                        end
+                    else
+                        pcall(function() tbl[pushFnName] = wrappedPush end)
+                    end
+                end
+            end
+
+            -- C. Hook pengecekan tile terblokir khusus untuk pergerakan pemain (musuh/peluru tetap normal)
+            for _, blockFnName in ipairs({ "onBlockedTile", "onWallTile", "tileBlockedAt", "isSolid" }) do
+                local origBlock = tbl[blockFnName]
+                if type(origBlock) == "function" then
+                    local wrappedBlock = function(self, ...)
+                        if state.PixelFlyEnabled and not isCallerEnemyOrProjectile() then
+                            return false
+                        end
+                        return origBlock(self, ...)
+                    end
+
+                    if type(hookfunction) == "function" then
+                        local okH, old = pcall(hookfunction, origBlock, wrappedBlock)
+                        if okH and old then
+                            origBlock = old
+                        else
+                            pcall(function() tbl[blockFnName] = wrappedBlock end)
+                        end
+                    else
+                        pcall(function() tbl[blockFnName] = wrappedBlock end)
+                    end
+                end
+            end
+
+            -- D. Hook pengecekan area pijakan valid (canStand / isWalkable / touchesBridge)
+            for _, walkFnName in ipairs({ "canStand", "isWalkable", "touchesBridge", "walkClear" }) do
+                local origWalk = tbl[walkFnName]
+                if type(origWalk) == "function" then
+                    local wrappedWalk = function(self, ...)
+                        if state.PixelFlyEnabled and not isCallerEnemyOrProjectile() then
+                            return true
+                        end
+                        return origWalk(self, ...)
+                    end
+
+                    if type(hookfunction) == "function" then
+                        local okH, old = pcall(hookfunction, origWalk, wrappedWalk)
+                        if okH and old then
+                            origWalk = old
+                        else
+                            pcall(function() tbl[walkFnName] = wrappedWalk end)
+                        end
+                    else
+                        pcall(function() tbl[walkFnName] = wrappedWalk end)
                     end
                 end
             end
         end
-
-        for idx, modTbl in ipairs(targets) do
-            if type(modTbl) == "table" then
-                walkSpeedTable(modTbl, "SPD_" .. tostring(idx))
-            end
-        end
-
-        if not enable then
-            table.clear(backupSpeedStats)
-        end
     end
 
     -- ======================================================
-    -- 3. HOVER VISUAL IDEMPOTEN PADA CHILD SPRITE (ZERO STUTTER)
+    -- 2. HOVER VISUAL HALUS DENGAN UIPADDING (ZERO STUTTER)
     -- ======================================================
     local hoverPhase = 0
     local currentLift = 0
-    local liftedSprites = {} -- [GuiObject] = UDim2 (posisi dasar asli)
+    local activeHoverPadding = nil
 
     local function findLocalPlayerContainer()
         local gameView = playerGui:FindFirstChild("GameView")
@@ -284,21 +321,19 @@ return function(ctx)
         return visibleList[1]
     end
 
-    local function restoreAllSprites()
-        for sprite, basePos in pairs(liftedSprites) do
-            if sprite and sprite.Parent then
-                sprite.Position = basePos
-            end
+    local function clearHoverPadding()
+        if activeHoverPadding then
+            pcall(function() activeHoverPadding:Destroy() end)
+            activeHoverPadding = nil
         end
-        table.clear(liftedSprites)
         currentLift = 0
     end
 
-    -- Mengangkat child ImageLabel di dalam kontainer pemain tanpa pernah mengubah posisi kontainer induk
+    -- UIPadding mengangkat seluruh sprite di dalam kontainer pemain di atas bayangan tanpa mengubah Position game
     trackConn(RunService.RenderStepped:Connect(function(dt)
         if not state.PixelFlyEnabled then
-            if next(liftedSprites) ~= nil then
-                restoreAllSprites()
+            if activeHoverPadding then
+                clearHoverPadding()
             end
             return
         end
@@ -306,39 +341,25 @@ return function(ctx)
         local container = findLocalPlayerContainer()
         if not container then return end
 
+        if not activeHoverPadding or activeHoverPadding.Parent ~= container then
+            clearHoverPadding()
+            local pad = Instance.new("UIPadding")
+            pad.Name = "PK_HoverPadding"
+            pad.Parent = container
+            activeHoverPadding = pad
+        end
+
         hoverPhase += dt * 4.0
-        local targetLift = state.HoverLiftPx + (math.sin(hoverPhase) * 3.0)
+        local targetLift = state.HoverLiftPx + (math.sin(hoverPhase) * 3.5)
         currentLift += (targetLift - currentLift) * math.min(1, dt * 12)
+
         local liftPx = math.floor(currentLift + 0.5)
-
-        for _, child in ipairs(container:GetChildren()) do
-            if child:IsA("ImageLabel") and child.Visible then
-                if liftedSprites[child] == nil then
-                    liftedSprites[child] = child.Position
-                end
-                local basePos = liftedSprites[child]
-                child.Position = UDim2.new(
-                    basePos.X.Scale,
-                    basePos.X.Offset,
-                    basePos.Y.Scale,
-                    basePos.Y.Offset - liftPx
-                )
-            end
-        end
-    end))
-
-    local noclipRefreshTimer = 0
-    trackConn(RunService.Heartbeat:Connect(function(dt)
-        if not state.PixelFlyEnabled then return end
-        noclipRefreshTimer += dt
-        if noclipRefreshTimer >= 1.0 then
-            noclipRefreshTimer = 0
-            applyDataNoclip(true)
-        end
+        activeHoverPadding.PaddingTop = UDim.new(0, -liftPx)
+        activeHoverPadding.PaddingBottom = UDim.new(0, liftPx)
     end))
 
     -- ======================================================
-    -- 4. ULTRA RAPID FIRE (DIPERTAHANKAN 100% SEPERTI SEBELUMNYA)
+    -- 3. ULTRA RAPID FIRE (DIPERTAHANKAN 100% SEPERTI SEBELUMNYA)
     -- ======================================================
     local backupGunStats = {}
     local gunsPatched = false
@@ -491,7 +512,7 @@ return function(ctx)
     end))
 
     -- ======================================================
-    -- 5. ANTARMUKA MENU TAB (PAPMA KEUH)
+    -- 4. ANTARMUKA MENU TAB (PAPMA KEUH)
     -- ======================================================
     if ctx and ctx.CreateTab then
         local page = ctx.CreateTab("Pixel Shooter", "👾", 10)
@@ -507,7 +528,7 @@ return function(ctx)
             if not statusBannerLbl then return end
             local active = {}
             if state.PixelFlyEnabled then
-                table.insert(active, string.format("Hover-Fly (%d objek)", #backedUpGeoTables + #backedUpGeoBounds))
+                table.insert(active, "Hover-Fly (Noclip)")
             end
             if state.SpeedBoostEnabled then
                 table.insert(active, string.format("Speed %.2fx", state.SpeedMultiplier))
@@ -530,16 +551,19 @@ return function(ctx)
         ctx.AddToggle(page, "Pixel Hover-Fly (Noclip)", "Melayang di atas bayangan & menembus tembok batasan 2D", false, function(v)
             state.PixelFlyEnabled = v
             hoverPhase = 0
-            applyDataNoclip(v)
-            if not v then
-                restoreAllSprites()
+            if v then
+                installMapGeometryHooks()
+            else
+                clearHoverPadding()
             end
             refreshBanner()
         end)
 
         ctx.AddToggle(page, "Speed Boost Terbang", "Gandakan kecepatan gerak karakter di arena", false, function(v)
             state.SpeedBoostEnabled = v
-            applySpeedPatch(v)
+            if v then
+                installMapGeometryHooks()
+            end
             refreshBanner()
         end)
 
@@ -555,10 +579,9 @@ return function(ctx)
             refreshBanner()
         end)
     else
+        installMapGeometryHooks()
         state.PixelFlyEnabled = true
-        applyDataNoclip(true)
         state.SpeedBoostEnabled = true
-        applySpeedPatch(true)
         state.RapidFireEnabled = true
         applyGunsPatch(true)
     end
@@ -566,10 +589,8 @@ return function(ctx)
     if ctx and ctx.RegisterCleanup then
         ctx.RegisterCleanup(function()
             state.PixelFlyEnabled = false
-            applyDataNoclip(false)
-            restoreAllSprites()
             state.SpeedBoostEnabled = false
-            applySpeedPatch(false)
+            clearHoverPadding()
             state.RapidFireEnabled = false
             sharedEnv._PK_PZ2D_RapidState = state
             applyGunsPatch(false)
