@@ -141,6 +141,10 @@ local GAME_CATALOG = {
         Name = "Violence Project",
         File = "games/ViolenceProject.lua",
     },
+     {
+        Name = "Pixel Zombie Shooter",
+        File = "games/PixelZombieShooter.lua",
+    },
     {
         Name = "Wings Fight",
         Aliases = { "Pertarungan Sayap", "88661816960259" },
