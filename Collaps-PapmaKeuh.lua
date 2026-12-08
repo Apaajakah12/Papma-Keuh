@@ -252,7 +252,75 @@ local function launchGeneralHub()
         end
     end
 
+   local cachedMobileFireBtn = nil
+
+    local function findMobileFireButton()
+        if cachedMobileFireBtn and cachedMobileFireBtn.Parent and cachedMobileFireBtn.Visible then
+            return cachedMobileFireBtn
+        end
+        cachedMobileFireBtn = nil
+
+        local pGui = player:FindFirstChild("PlayerGui")
+        if not pGui then return nil end
+
+        local fireLabels = { ["api"] = true, ["fire"] = true, ["shoot"] = true, ["tembak"] = true }
+        for _, inst in ipairs(pGui:GetDescendants()) do
+            if inst:IsA("GuiButton") and inst.Visible and inst.AbsoluteSize.X > 20 then
+                local nLower = inst.Name:lower()
+                if nLower:find("fire", 1, true) or nLower:find("shoot", 1, true) then
+                    cachedMobileFireBtn = inst
+                    return inst
+                end
+                for _, child in ipairs(inst:GetDescendants()) do
+                    if child:IsA("TextLabel") then
+                        local txt = (child.Text or ""):match("^%s*(.-)%s*$"):lower()
+                        if fireLabels[txt] then
+                            cachedMobileFireBtn = inst
+                            return inst
+                        end
+                    end
+                end
+                if inst:IsA("TextButton") then
+                    local txt = (inst.Text or ""):match("^%s*(.-)%s*$"):lower()
+                    if fireLabels[txt] then
+                        cachedMobileFireBtn = inst
+                        return inst
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
     function Utils.SendClick()
+        local mobileBtn = findMobileFireButton()
+        if mobileBtn then
+            if type(firesignal) == "function" then
+                pcall(firesignal, mobileBtn.MouseButton1Down)
+                pcall(firesignal, mobileBtn.Activated)
+                task.delay(0.06, function()
+                    if mobileBtn and mobileBtn.Parent then
+                        pcall(firesignal, mobileBtn.MouseButton1Up)
+                    end
+                end)
+            end
+
+            pcall(function()
+                local vim = game:GetService("VirtualInputManager")
+                local guiService = game:GetService("GuiService")
+                local sg = mobileBtn:FindFirstAncestorOfClass("ScreenGui")
+                local inset = (sg and not sg.IgnoreGuiInset) and guiService:GetGuiInset() or Vector2.zero
+                local cx = mobileBtn.AbsolutePosition.X + (mobileBtn.AbsoluteSize.X * 0.5) + inset.X
+                local cy = mobileBtn.AbsolutePosition.Y + (mobileBtn.AbsoluteSize.Y * 0.5) + inset.Y
+
+                vim:SendTouchEvent(9, 0, cx, cy)
+                task.delay(0.06, function()
+                    pcall(function() vim:SendTouchEvent(9, 2, cx, cy) end)
+                end)
+            end)
+            return
+        end
+
         pcall(function()
             local vim = game:GetService("VirtualInputManager")
             vim:SendMouseButtonEvent(0, 0, 0, true, game, 0)
@@ -264,7 +332,6 @@ local function launchGeneralHub()
             pcall(mouse1click)
         end
     end
-
     local screenGui = Instance.new("ScreenGui")
     screenGui.Name = HUB_GUI_NAME
     screenGui.ResetOnSpawn = false
