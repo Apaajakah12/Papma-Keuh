@@ -1,12 +1,13 @@
 --[[
     ==========================================================
-    PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA
+    PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA (HP & PC SUPPORT)
     1. Password Gate    : Wajib masukkan password (COLLAPS2026)
-    2. Security Safe    : Anti-Kick, Remote-Flag Guard, Property Spoof,
-                          Zero-BodyMover, Anti-Rubberband & Anti-Void
+    2. Security Safe    : Anti-Kick, Non-Yielding Remote Guard,
+                          Conditional Spoof, Safe Anti-Void
     3. Topbar Minimalis : Tinggi 28px, judul "PAPMA KEUH" di tengah
     4. Compact Bar      : Minimize ringkas (180x28) + konfirmasi tutup X
-    5. Kategori Umum    : WalkSpeed, Fly [F], High Infinite Jump + Tinggi Lompatan, Noclip
+    5. Kategori Umum    : WalkSpeed, Fly [F] (Support Analog HP & WASD PC),
+                          High Infinite Jump + Tinggi Lompatan, Noclip
     6. Kategori Player  : Pemain Online + Refresh, Search, Jarak (studs),
                           Avatar 2 Baris, Segitiga (▼) Teleport, HUG & FLING
     7. Kategori Game    : Status Mode, Salin ID Place Game, Pencarian A-Z + OK
@@ -21,8 +22,15 @@ local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
 
+-- Status fitur umum (dipakai oleh Security Safe agar tidak aktif sia-sia di lobby/hangar)
+local ActiveMovementGuards = {
+    Speed = false,
+    Jump = false,
+    Fly = false,
+}
+
 -- ======================================================
--- LAPISAN SECURITY SAFE & BYPASS ANTI-CHEAT SISI KLIEN
+-- LAPISAN SECURITY SAFE (AMAN UNTUK INVOKE SERVER HP & PC)
 -- ======================================================
 local function installClientSecuritySafe()
     pcall(function()
@@ -33,9 +41,10 @@ local function installClientSecuritySafe()
             getgenv()._PK_SecuritySafeInstalled = true
         end
 
+        -- Hanya kata kunci spesifik anti-cheat (hindari kata umum seperti "flag" / "detect")
         local blockedRemoteKeywords = {
-            "anticheat", "anti_cheat", "anti-cheat", "exploit",
-            "flag", "detect", "violation", "cheater", "ban", "kick"
+            "anticheat", "anti_cheat", "anti-cheat", "exploitlog",
+            "cheatdetect", "violation", "banplayer", "kickplayer"
         }
 
         local function isSecurityReportRemote(remoteName)
@@ -49,34 +58,36 @@ local function installClientSecuritySafe()
             return false
         end
 
-        -- 1. Blokir Kick & Remote Pelaporan Anti-Cheat via __namecall
+        -- 1. Blokir Kick & FireServer pelaporan anti-cheat (JANGAN sentuh InvokeServer agar matchmaking/spawn aman)
         if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
             local oldNamecall
             oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-                local method = getnamecallmethod()
-                if self == player and (method == "Kick" or method == "kick") then
-                    return nil
-                end
-                if typeof(self) == "Instance" and (method == "FireServer" or method == "InvokeServer") then
-                    if isSecurityReportRemote(self.Name) then
+                if not checkcaller() and typeof(self) == "Instance" then
+                    local method = getnamecallmethod()
+                    if self == player and (method == "Kick" or method == "kick") then
+                        return nil
+                    end
+                    if method == "FireServer" and isSecurityReportRemote(self.Name) then
                         return nil
                     end
                 end
                 return oldNamecall(self, ...)
             end)
 
-            -- 2. Spoof WalkSpeed & JumpPower agar pemeriksaan skrip lokal selalu membaca nilai normal
+            -- 2. Spoof WalkSpeed & JumpPower hanya saat fitur Speed/Jump benar-benar diaktifkan
             local oldIndex
             oldIndex = hookmetamethod(game, "__index", function(self, key)
-                if not checkcaller() and typeof(self) == "Instance" and self:IsA("Humanoid") then
-                    local char = player.Character
-                    if char and self:IsDescendantOf(char) then
-                        if key == "WalkSpeed" then
-                            return 16
-                        elseif key == "JumpPower" then
-                            return 50
-                        elseif key == "JumpHeight" then
-                            return 7.2
+                if not checkcaller() and (ActiveMovementGuards.Speed or ActiveMovementGuards.Jump) then
+                    if typeof(self) == "Instance" and self:IsA("Humanoid") then
+                        local char = player.Character
+                        if char and self:IsDescendantOf(char) then
+                            if key == "WalkSpeed" and ActiveMovementGuards.Speed then
+                                return 16
+                            elseif key == "JumpPower" and ActiveMovementGuards.Jump then
+                                return 50
+                            elseif key == "JumpHeight" and ActiveMovementGuards.Jump then
+                                return 7.2
+                            end
                         end
                     end
                 end
@@ -742,7 +753,7 @@ local function launchGeneralHub()
     end
 
     -- ======================================================
-    -- TAB 1: UMUM (GERAK UNIVERSAL + HIGH INFINITE JUMP)
+    -- TAB 1: UMUM (GERAK UNIVERSAL HP & PC + HIGH INFINITE JUMP)
     -- ======================================================
     local umumPage = createTabInternal("Umum", "🌐", 1, false)
     local generalElements = {}
@@ -779,6 +790,7 @@ local function launchGeneralHub()
 
     local function stopGeneralFly()
         generalFlyEnabled = false
+        ActiveMovementGuards.Fly = false
         if generalFlyConn then generalFlyConn:Disconnect(); generalFlyConn = nil end
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -792,6 +804,7 @@ local function launchGeneralHub()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not root or not hum then return end
         generalFlyEnabled = true
+        ActiveMovementGuards.Fly = true
         hum.PlatformStand = true
         generalFlyConn = RunService.RenderStepped:Connect(function(dt)
             if not generalFlyEnabled or not root or not root.Parent then stopGeneralFly(); return end
@@ -806,6 +819,21 @@ local function launchGeneralHub()
             if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
                 dir -= Vector3.new(0, 1, 0)
             end
+
+            -- Dukungan analog sentuh HP saat terbang
+            if dir.Magnitude == 0 and hum.MoveDirection.Magnitude > 0.05 then
+                local moveFlat = hum.MoveDirection
+                local camRight = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+                local camForward = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+                if camRight.Magnitude > 0.01 and camForward.Magnitude > 0.01 then
+                    local forwardDot = moveFlat:Dot(camForward.Unit)
+                    local rightDot = moveFlat:Dot(camRight.Unit)
+                    dir = (cam.CFrame.LookVector * forwardDot) + (cam.CFrame.RightVector * rightDot)
+                else
+                    dir = moveFlat
+                end
+            end
+
             if dir.Magnitude > 0 then
                 root.CFrame += dir.Unit * generalFlySpeed * dt
             end
@@ -828,6 +856,7 @@ local function launchGeneralHub()
 
         local _, speedCard = AddToggle(umumPage, "WalkSpeed", "Kecepatan jalan standar", false, function(s)
             generalSpeedEnabled = s
+            ActiveMovementGuards.Speed = s
             local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
             if hum then hum.WalkSpeed = s and generalWalkSpeed or 16 end
         end)
@@ -841,7 +870,7 @@ local function launchGeneralHub()
             end
         end))
 
-        local _, flyCard = AddToggle(umumPage, "Fly [F]", "Terbang mode universal", false, function(s)
+        local _, flyCard = AddToggle(umumPage, "Fly [F]", "Terbang mode universal (HP & PC)", false, function(s)
             if s then startGeneralFly() else stopGeneralFly() end
         end)
         registerGeneralElement(flyCard)
@@ -852,6 +881,7 @@ local function launchGeneralHub()
 
         local _, jumpCard = AddToggle(umumPage, "Infinite Jump", "Lompatan tinggi responsif + Bypass Keamanan", false, function(s)
             generalInfJump = s
+            ActiveMovementGuards.Jump = s
             jumpBoostFramesLeft = 0
             local char = player.Character
             local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -887,7 +917,9 @@ local function launchGeneralHub()
             end
         end
         generalSpeedEnabled = false
+        ActiveMovementGuards.Speed = false
         generalInfJump = false
+        ActiveMovementGuards.Jump = false
         jumpBoostFramesLeft = 0
         generalNoclip = false
         stopGeneralFly()
@@ -944,6 +976,13 @@ local function launchGeneralHub()
     trackGlobalConn(UserInputService.JumpRequest:Connect(triggerHighAirJump))
 
     trackGlobalConn(RunService.Heartbeat:Connect(function()
+        -- Jangan sentuh fisika/posisi karakter sama sekali bila fitur gerak tidak aktif (aman untuk Hangar/Lobby)
+        if not generalInfJump and not generalFlyEnabled and hugTargetPlayer == nil and flingTargetPlayer == nil then
+            lastTrackedAirCFrame = nil
+            jumpBoostFramesLeft = 0
+            return
+        end
+
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -966,16 +1005,16 @@ local function launchGeneralHub()
             lastGroundedCFrame = root.CFrame
         end
 
-        local voidY = (workspace.FallenPartsDestroyHeight or -500) + 15
-        if root.Position.Y < voidY and lastGroundedCFrame then
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-            root.CFrame = lastGroundedCFrame * CFrame.new(0, 4, 0)
-            lastTrackedAirCFrame = root.CFrame
-            return
-        end
-
         if generalInfJump and not generalFlyEnabled and hugTargetPlayer == nil and flingTargetPlayer == nil then
+            local voidY = (workspace.FallenPartsDestroyHeight or -500) + 15
+            if root.Position.Y < voidY and lastGroundedCFrame then
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+                root.CFrame = lastGroundedCFrame * CFrame.new(0, 4, 0)
+                lastTrackedAirCFrame = root.CFrame
+                return
+            end
+
             local now = os.clock()
             local isRecentTeleport = (now - lastLegitTeleportTime) < 0.65
             local isRecentJumpPulse = (now - lastAirJumpTime) < 0.20
@@ -2166,10 +2205,10 @@ local function launchGeneralHub()
     local infoPage = createTabInternal("Info", "ℹ", 99, false)
 
     AddSectionHeader(infoPage, "Informasi Hub")
-    AddInfoBanner(infoPage, "Papma Keuh Hub • Dilengkapi Security Safe Bypass (Anti-Kick, Remote-Flag Guard, Property Spoof, Anti-Rubberband & Anti-Void).", Theme.AccentDark, Theme.TextPrimary)
+    AddInfoBanner(infoPage, "Papma Keuh Hub (HP & PC) • Dilengkapi Security Safe Bypass (Anti-Kick, Non-Yielding Remote Guard, Conditional Spoof & Safe Anti-Void).", Theme.AccentDark, Theme.TextPrimary)
 
     AddSectionHeader(infoPage, "Panduan Penggunaan")
-    AddInfoBanner(infoPage, "1. Tab Umum: High Infinite Jump (atur Tinggi Lompatan 50-160), WalkSpeed, Fly, Noclip.\n2. Tab Player: Jarak (studs), Teleport, HUG, dan FLING untuk melontarkan pemain.\n3. Tab Game: Salin Place ID server, pencarian game A-Z + tekan OK untuk memuat.", Theme.Border, Theme.TextMuted)
+    AddInfoBanner(infoPage, "1. Tab Umum: High Infinite Jump (atur Tinggi Lompatan 50-160), WalkSpeed, Fly (HP Analog & PC WASD), Noclip.\n2. Tab Player: Jarak (studs), Teleport, HUG, dan FLING untuk melontarkan pemain.\n3. Tab Game: Salin Place ID server, pencarian game A-Z + tekan OK untuk memuat.", Theme.Border, Theme.TextMuted)
 
     AddSectionHeader(infoPage, "Pintasan Keyboard")
     AddInfoBanner(infoPage, "[RightShift] : Sembunyikan atau tampilkan GUI\n[F] : Aktifkan / matikan mode terbang", Theme.Border, Theme.TextMuted)
