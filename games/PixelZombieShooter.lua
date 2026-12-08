@@ -2,10 +2,10 @@
     ==========================================================
     PAPMA KEUH MODULE — PIXEL ZOMBIE SHOOTER (2D ENGINE)
     Place ID: 133429828096108 (Lobby) & 134888121143501 (Arena)
-    Arsitektur Target:
-    - ReplicatedStorage.Shared.MapGeometry:resolvePlayer (Noclip & Speed)
-    - PlayerGui.GameView.World.Players (UIPadding Hover Lift)
-    - ReplicatedStorage.Shared.Defs.Guns & GunLoops (Ultra Rapid Fire)
+    Catatan Arsitektur:
+    - ReplicatedStorage.Remotes.ClientState hanya mereplikasi
+      2D (x, y, angle, firing) & divalidasi server lewat
+      Shared.MapGeometry / Shared.Snapshot (efek bersifat lokal).
     ==========================================================
 ]]
 
@@ -55,7 +55,7 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- 1. HOOK MAPGEOMETRY:RESOLVEPLAYER (NOCLIP & SPEED BOOST)
+    -- 1. HOOK MAPGEOMETRY:RESOLVEPLAYER (NOCLIP & SPEED LOKAL)
     -- ======================================================
     local mapGeoHooked = false
 
@@ -88,34 +88,31 @@ return function(ctx)
 
     local function computeDesiredStep(a1, a2, a3, a4, mult)
         mult = mult or 1
-        -- Pola Vector2: (pos, deltaOrTarget, ...)
         if typeof(a1) == "Vector2" then
             if typeof(a2) == "Vector2" then
-                local isDelta = (a2.Magnitude <= 60) and ((a1 - a2).Magnitude > 60)
-                if isDelta then
+                local diff = a2 - a1
+                if diff.Magnitude <= 45 then
+                    return a1 + (diff * mult), true
+                elseif a2.Magnitude <= 45 then
                     return a1 + (a2 * mult), true
                 else
-                    local delta = a2 - a1
-                    return a1 + (delta * mult), true
+                    return a1 + (diff * mult), true
                 end
             end
             return a1, true
         end
 
-        -- Pola Angka 4 argumen: (x, y, dx, dy) atau (x, y, targetX, targetY)
         if type(a1) == "number" and type(a2) == "number" and type(a3) == "number" and type(a4) == "number" then
-            local isDelta = (math.abs(a3) <= 60 and math.abs(a4) <= 60)
-                and (math.abs(a1 - a3) > 60 or math.abs(a2 - a4) > 60)
-            if isDelta then
+            local diffX, diffY = a3 - a1, a4 - a2
+            if math.abs(diffX) <= 45 and math.abs(diffY) <= 45 then
+                return a1 + (diffX * mult), a2 + (diffY * mult), false
+            elseif math.abs(a3) <= 45 and math.abs(a4) <= 45 then
                 return a1 + (a3 * mult), a2 + (a4 * mult), false
             else
-                local dx = a3 - a1
-                local dy = a4 - a2
-                return a1 + (dx * mult), a2 + (dy * mult), false
+                return a1 + (diffX * mult), a2 + (diffY * mult), false
             end
         end
 
-        -- Pola Angka 2 argumen: (x, y, radius?)
         if type(a1) == "number" and type(a2) == "number" then
             return a1, a2, false
         end
@@ -139,7 +136,6 @@ return function(ctx)
         for _, tbl in ipairs(targets) do
             makeTableWritable(tbl)
 
-            -- A. Hook metode utama pergerakan pemain: resolvePlayer & keepOnFloor
             for _, moveFnName in ipairs({ "resolvePlayer", "keepOnFloor", "walkTo", "walkLine" }) do
                 local origFn = tbl[moveFnName]
                 if type(origFn) == "function" then
@@ -153,27 +149,25 @@ return function(ctx)
 
                         local mult = spdOn and state.SpeedMultiplier or 1
 
-                        -- Jika hanya Speed Boost yang aktif (Noclip mati): kalikan langkah lalu tetap lewatkan ke origFn agar dinding tetap solid
                         if not flyOn and spdOn then
                             if typeof(a1) == "Vector2" and typeof(a2) == "Vector2" then
                                 local targetVec = computeDesiredStep(a1, a2, nil, nil, mult)
-                                local isDelta = (a2.Magnitude <= 60) and ((a1 - a2).Magnitude > 60)
-                                local nextArg2 = isDelta and (a2 * mult) or targetVec
+                                local isTargetPos = ((a2 - a1).Magnitude <= 45) or (a2.Magnitude > 45)
+                                local nextArg2 = isTargetPos and targetVec or (a2 * mult)
                                 return origFn(self, a1, nextArg2, a3, a4, a5, ...)
                             elseif type(a1) == "number" and type(a2) == "number" and type(a3) == "number" and type(a4) == "number" then
                                 local tx, ty = computeDesiredStep(a1, a2, a3, a4, mult)
-                                local isDelta = (math.abs(a3) <= 60 and math.abs(a4) <= 60)
-                                    and (math.abs(a1 - a3) > 60 or math.abs(a2 - a4) > 60)
-                                if isDelta then
-                                    return origFn(self, a1, a2, a3 * mult, a4 * mult, a5, ...)
-                                else
+                                local isTargetPos = (math.abs(a3 - a1) <= 45 and math.abs(a4 - a2) <= 45)
+                                    or (math.abs(a3) > 45 or math.abs(a4) > 45)
+                                if isTargetPos then
                                     return origFn(self, a1, a2, tx, ty, a5, ...)
+                                else
+                                    return origFn(self, a1, a2, a3 * mult, a4 * mult, a5, ...)
                                 end
                             end
                             return origFn(self, a1, a2, a3, a4, a5, ...)
                         end
 
-                        -- Jika Pixel Hover-Fly (Noclip) aktif: jalankan origFn untuk menjaga state peta tetap sinkron, lalu kembalikan koordinat bebas hambatan
                         local r1, r2, r3, r4 = origFn(self, a1, a2, a3, a4, a5, ...)
                         local tx, ty, isVec2 = computeDesiredStep(a1, a2, a3, a4, mult)
                         if isVec2 and typeof(tx) == "Vector2" then
@@ -197,7 +191,6 @@ return function(ctx)
                 end
             end
 
-            -- B. Hook fungsi pendorong keluar tembok agar tidak menarik balik pemain saat Noclip aktif
             for _, pushFnName in ipairs({ "pushOut", "pushOutOfTiles", "pushOutBlockers", "pushOutOfBox", "unstick" }) do
                 local origPush = tbl[pushFnName]
                 if type(origPush) == "function" then
@@ -225,7 +218,6 @@ return function(ctx)
                 end
             end
 
-            -- C. Hook pengecekan tile terblokir khusus untuk pergerakan pemain (musuh/peluru tetap normal)
             for _, blockFnName in ipairs({ "onBlockedTile", "onWallTile", "tileBlockedAt", "isSolid" }) do
                 local origBlock = tbl[blockFnName]
                 if type(origBlock) == "function" then
@@ -249,7 +241,6 @@ return function(ctx)
                 end
             end
 
-            -- D. Hook pengecekan area pijakan valid (canStand / isWalkable / touchesBridge)
             for _, walkFnName in ipairs({ "canStand", "isWalkable", "touchesBridge", "walkClear" }) do
                 local origWalk = tbl[walkFnName]
                 if type(origWalk) == "function" then
@@ -276,7 +267,7 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- 2. HOVER VISUAL HALUS DENGAN UIPADDING (ZERO STUTTER)
+    -- 2. HOVER VISUAL HALUS DENGAN UIPADDING (LOKAL)
     -- ======================================================
     local hoverPhase = 0
     local currentLift = 0
@@ -329,7 +320,6 @@ return function(ctx)
         currentLift = 0
     end
 
-    -- UIPadding mengangkat seluruh sprite di dalam kontainer pemain di atas bayangan tanpa mengubah Position game
     trackConn(RunService.RenderStepped:Connect(function(dt)
         if not state.PixelFlyEnabled then
             if activeHoverPadding then
@@ -359,7 +349,7 @@ return function(ctx)
     end))
 
     -- ======================================================
-    -- 3. ULTRA RAPID FIRE (DIPERTAHANKAN 100% SEPERTI SEBELUMNYA)
+    -- 3. ULTRA RAPID FIRE (DIPERTAHANKAN 100%)
     -- ======================================================
     local backupGunStats = {}
     local gunsPatched = false
@@ -519,7 +509,7 @@ return function(ctx)
 
         local _, statusBannerLbl = ctx.AddInfoBanner(
             page,
-            "Engine 2D Siap • Pilih fitur di bawah",
+            "Engine 2D Siap • Efek visual & prediksi klien",
             ctx.Theme.AccentDark,
             ctx.Theme.Accent
         )
@@ -542,13 +532,13 @@ return function(ctx)
                 statusBannerLbl.Text = "Aktif: " .. table.concat(active, " • ")
             else
                 statusBannerLbl.TextColor3 = ctx.Theme.Accent
-                statusBannerLbl.Text = "Engine 2D Siap • Pilih fitur di bawah"
+                statusBannerLbl.Text = "Engine 2D Siap • Efek visual & prediksi klien"
             end
         end
 
         ctx.AddSectionHeader(page, "Gerakan & Tembus Batasan 2D")
 
-        ctx.AddToggle(page, "Pixel Hover-Fly (Noclip)", "Melayang di atas bayangan & menembus tembok batasan 2D", false, function(v)
+        ctx.AddToggle(page, "Pixel Hover-Fly (Noclip)", "Melayang di atas bayangan & menembus tembok batasan 2D (Lokal)", false, function(v)
             state.PixelFlyEnabled = v
             hoverPhase = 0
             if v then
@@ -559,7 +549,7 @@ return function(ctx)
             refreshBanner()
         end)
 
-        ctx.AddToggle(page, "Speed Boost Terbang", "Gandakan kecepatan gerak karakter di arena", false, function(v)
+        ctx.AddToggle(page, "Speed Boost Terbang", "Gandakan kecepatan gerak karakter di arena (Lokal)", false, function(v)
             state.SpeedBoostEnabled = v
             if v then
                 installMapGeometryHooks()
