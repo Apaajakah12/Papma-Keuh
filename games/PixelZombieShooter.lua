@@ -1,33 +1,31 @@
 --[[
     ==========================================================
-    PAPMA KEUH MODULE — PIXEL ZOMBIE SHOOTER
+    PAPMA KEUH MODULE — PIXEL ZOMBIE SHOOTER (2D ENGINE)
     Place ID: 133429828096108 (Lobby) & 134888121143501 (Arena)
-    Fitur:
-    1. Pixel Hover-Fly (Noclip) : Melacak entitas pixel arena asli
-                                  (bukan ava lobby), melayang &
-                                  menembus seluruh tembok batasan
-    2. Speed Boost Terbang      : Gandakan kecepatan gerak melayang
-    3. Ultra Rapid Fire         : Serangan sangat cepat mengabaikan
-                                  cooldown tembak normal
+    Arsitektur Target:
+    - PlayerGui (GameView.World.Players & GameGround.World.Shade)
+    - ReplicatedStorage.Shared.MapGeometry (Noclip Tembok 2D)
+    - ReplicatedStorage.Shared.Defs.Guns & GunLoops (Rapid Fire)
     ==========================================================
 ]]
 
 return function(ctx)
     local Players = game:GetService("Players")
     local RunService = game:GetService("RunService")
-    local Workspace = game:GetService("Workspace")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
     local UserInputService = game:GetService("UserInputService")
 
     local player = (ctx and ctx.Player) or Players.LocalPlayer
+    local playerGui = player:WaitForChild("PlayerGui")
 
     local state = {
         PixelFlyEnabled = false,
         SpeedBoostEnabled = false,
-        BaseFlySpeed = 48,
-        BoostFlySpeed = 96,
-        HoverHeight = 6.5,
+        BaseFlySpeed = 240,   -- piksel/detik saat melayang
+        BoostFlySpeed = 480,  -- piksel/detik saat speed boost aktif
+        HoverLiftPx = 22,     -- ketinggian melayang visual (piksel di atas bayangan)
         RapidFireEnabled = false,
-        BurstCount = 5,
+        BurstMultiplier = 4,
     }
 
     local connections = {}
@@ -40,108 +38,140 @@ return function(ctx)
         return conn
     end
 
+    local function makeTableWritable(tbl)
+        if type(tbl) ~= "table" then return false end
+        if type(table.isfrozen) == "function" and table.isfrozen(tbl) then
+            if type(setreadonly) == "function" then
+                pcall(setreadonly, tbl, false)
+            elseif type(make_writeable) == "function" then
+                pcall(make_writeable, tbl)
+            end
+        end
+        return not (type(table.isfrozen) == "function" and table.isfrozen(tbl))
+    end
+
+    local function safeRequire(inst)
+        if not inst or not inst:IsA("ModuleScript") then return nil end
+        local ok, res = pcall(require, inst)
+        return ok and res or nil
+    end
+
     -- ======================================================
-    -- 1. DETEKSI ENTITAS PIXEL ARENA (BUKAN AVA FISIK DI LOBBY)
+    -- 1. HOOK MAPGEOMETRY (NOCLIP TEMBOK & BATASAN ARENA 2D)
     -- ======================================================
-    local cachedEntity = nil
-    local lastEntityScan = 0
+    local mapGeoHooked = false
+    local function installMapGeometryNoclip()
+        if mapGeoHooked then return end
+        local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+        local mapGeoMod = sharedFolder and sharedFolder:FindFirstChild("MapGeometry")
+        local mapGeo = safeRequire(mapGeoMod)
 
-    local IGNORED_ENTITY_NAMES = {
-        zombie = true, enemy = true, boss = true, bullet = true,
-        projectile = true, shell = true, casing = true, drop = true,
-        coin = true, gem = true, effect = true, particle = true,
-        wall = true, floor = true, ground = true, map = true,
-        helipad = true, crate = true, barrier = true, turret = true,
-        pk_pixelhovershadow = true
-    }
+        if type(mapGeo) == "table" and makeTableWritable(mapGeo) then
+            mapGeoHooked = true
+            for fnName, fnVal in pairs(mapGeo) do
+                if type(fnVal) == "function" then
+                    local low = tostring(fnName):lower()
+                    local origFn = fnVal
 
-    local function isIgnoredName(name)
-        local low = tostring(name or ""):lower()
-        for bad in pairs(IGNORED_ENTITY_NAMES) do
-            if low:find(bad, 1, true) then
-                return true
+                    mapGeo[fnName] = function(...)
+                        if not state.PixelFlyEnabled then
+                            return origFn(...)
+                        end
+
+                        -- Cek apakah pemanggilan berasal dari kontrol gerak pemain (bukan peluru/musuh)
+                        local callerSrc = ""
+                        if type(debug) == "table" and type(debug.info) == "function" then
+                            local okS, s = pcall(debug.info, 2, "s")
+                            if okS and type(s) == "string" then
+                                callerSrc = s:lower()
+                            end
+                        end
+
+                        local isPlayerMove = callerSrc:find("localcontroller", 1, true)
+                            or callerSrc:find("controls", 1, true)
+                            or callerSrc:find("platformer", 1, true)
+                            or callerSrc:find("player", 1, true)
+                            or callerSrc == ""
+
+                        if isPlayerMove then
+                            -- Bypass fungsi pengecekan tabrakan boolean
+                            if low:find("block", 1, true)
+                                or low:find("wall", 1, true)
+                                or low:find("hit", 1, true)
+                                or low:find("solid", 1, true)
+                                or low:find("intersect", 1, true)
+                                or low:find("overlap", 1, true)
+                            then
+                                return false
+                            end
+
+                            -- Bypass fungsi resolusi gerakan / clamp batas peta (kembalikan target x,y tanpa tertahan)
+                            if low:find("resolve", 1, true)
+                                or low:find("move", 1, true)
+                                or low:find("slide", 1, true)
+                                or low:find("collide", 1, true)
+                                or low:find("clamp", 1, true)
+                                or low:find("push", 1, true)
+                            then
+                                local args = { ... }
+                                -- Pola umum: (map, x, y, ...) atau (x, y, ...)
+                                if type(args[1]) == "table" and type(args[2]) == "number" and type(args[3]) == "number" then
+                                    return args[2], args[3]
+                                elseif type(args[1]) == "number" and type(args[2]) == "number" then
+                                    return args[1], args[2]
+                                elseif typeof(args[2]) == "Vector2" then
+                                    return args[2]
+                                elseif typeof(args[1]) == "Vector2" then
+                                    return args[1]
+                                end
+                            end
+                        end
+
+                        return origFn(...)
+                    end
+                end
             end
         end
-        return false
     end
 
-    local function getEntityRoot(inst)
-        if not inst or not inst.Parent then return nil end
-        if inst:IsA("BasePart") then
-            return inst
-        end
-        if inst:IsA("Model") then
-            if inst.PrimaryPart and inst.PrimaryPart.Parent then
-                return inst.PrimaryPart
-            end
-            return inst:FindFirstChild("HumanoidRootPart")
-                or inst:FindFirstChild("Root")
-                or inst:FindFirstChild("Body")
-                or inst:FindFirstChild("Hitbox")
-                or inst:FindFirstChildWhichIsA("BasePart")
-        end
-        return nil
-    end
+    -- ======================================================
+    -- 2. PELACAK KOORDINAT (X, Y) PEMAIN DI MEMORI & SPRITE 2D
+    -- ======================================================
+    local cachedPlayerStateTbl = nil
+    local lastStateScan = 0
 
-    local function isPartNearCameraXZ(part, maxHorizontalDist)
-        local cam = Workspace.CurrentCamera
-        if not cam or not part then return true end
-        local camPos = cam.CFrame.Position
-        local dx = part.Position.X - camPos.X
-        local dz = part.Position.Z - camPos.Z
-        return ((dx * dx) + (dz * dz)) <= (maxHorizontalDist * maxHorizontalDist)
-    end
-
-    local function findRealPixelEntity()
-        if cachedEntity and cachedEntity.Root and cachedEntity.Root.Parent then
-            if isPartNearCameraXZ(cachedEntity.Root, 95) then
-                return cachedEntity
-            end
+    local function findLocalPlayerStateTable()
+        if cachedPlayerStateTbl and type(cachedPlayerStateTbl.x) == "number" and type(cachedPlayerStateTbl.y) == "number" then
+            return cachedPlayerStateTbl
         end
-        cachedEntity = nil
+        cachedPlayerStateTbl = nil
 
         local now = os.clock()
-        if (now - lastEntityScan) < 0.35 then
+        if (now - lastStateScan) < 0.5 then
             return nil
         end
-        lastEntityScan = now
+        lastStateScan = now
 
-        local pNameLow = player.Name:lower()
-        local pDispLow = (player.DisplayName or player.Name):lower()
-        local pIdStr = tostring(player.UserId)
-        local lobbyChar = player.Character
+        if type(getgc) ~= "function" then return nil end
+        local ok, gcList = pcall(getgc, true)
+        if not ok or type(gcList) ~= "table" then return nil end
 
-        -- Prioritas 1: Cari BillboardGui / SurfaceGui di arena yang menampilkan nama pemain atau "(You)"
-        local guiRoots = { Workspace }
-        local pg = player:FindFirstChildOfClass("PlayerGui")
-        if pg then
-            table.insert(guiRoots, pg)
-        end
-
-        for _, gRoot in ipairs(guiRoots) do
-            for _, desc in ipairs(gRoot:GetDescendants()) do
-                if (desc:IsA("BillboardGui") or desc:IsA("SurfaceGui")) and desc.Enabled then
-                    local adornee = desc.Adornee or desc.Parent
-                    local root = getEntityRoot(adornee)
-                    if root and root:IsA("BasePart") and (not lobbyChar or not root:IsDescendantOf(lobbyChar)) then
-                        if isPartNearCameraXZ(root, 75) then
-                            for _, lbl in ipairs(desc:GetDescendants()) do
-                                if lbl:IsA("TextLabel") and type(lbl.Text) == "string" and #lbl.Text > 0 then
-                                    local txt = lbl.Text:lower()
-                                    if txt:find(pNameLow, 1, true)
-                                        or txt:find(pDispLow, 1, true)
-                                        or txt:find("(you)", 1, true)
-                                    then
-                                        local model = root:FindFirstAncestorOfClass("Model")
-                                        if not model or model == Workspace then
-                                            model = root
+        -- Prioritas 1: Cari upvalue di fungsi milik LocalController / Controls
+        if type(debug) == "table" and type(debug.getupvalues) == "function" and type(debug.info) == "function" then
+            for _, fn in ipairs(gcList) do
+                if type(fn) == "function" then
+                    local okS, src = pcall(debug.info, fn, "s")
+                    if okS and type(src) == "string" then
+                        local sLow = src:lower()
+                        if sLow:find("localcontroller", 1, true) or sLow:find("controls", 1, true) then
+                            local okUp, ups = pcall(debug.getupvalues, fn)
+                            if okUp and type(ups) == "table" then
+                                for _, val in pairs(ups) do
+                                    if type(val) == "table" and type(val.x) == "number" and type(val.y) == "number" then
+                                        if val.mode ~= "follow" then
+                                            cachedPlayerStateTbl = val
+                                            return val
                                         end
-                                        cachedEntity = {
-                                            Model = model,
-                                            Root = root,
-                                            Label = model.Name .. " (Tag UI)",
-                                        }
-                                        return cachedEntity
                                     end
                                 end
                             end
@@ -151,420 +181,259 @@ return function(ctx)
             end
         end
 
-        -- Prioritas 2: Cari Model/Part di Workspace bernama sama atau punya atribut pemilik pemain di dekat kamera
-        for _, desc in ipairs(Workspace:GetDescendants()) do
-            if (desc:IsA("Model") or desc:IsA("BasePart")) and desc ~= lobbyChar then
-                if not (lobbyChar and desc:IsDescendantOf(lobbyChar)) and not isIgnoredName(desc.Name) then
-                    local root = getEntityRoot(desc)
-                    if root and isPartNearCameraXZ(root, 75) then
-                        local dLow = desc.Name:lower()
-                        local ownerAttr = tostring(
-                            desc:GetAttribute("Owner")
-                            or desc:GetAttribute("Player")
-                            or desc:GetAttribute("UserId")
-                            or ""
-                        ):lower()
-
-                        if dLow == pNameLow or dLow == pDispLow or dLow == pIdStr
-                            or ownerAttr == pNameLow or ownerAttr == pDispLow or ownerAttr == pIdStr
-                        then
-                            local model = desc:IsA("Model") and desc or (desc:FindFirstAncestorOfClass("Model") or root)
-                            cachedEntity = {
-                                Model = model,
-                                Root = root,
-                                Label = model.Name,
-                            }
-                            return cachedEntity
-                        end
-                    end
+        -- Prioritas 2: Pindai tabel entitas yang memiliki x, y tetapi bukan pet (mode="follow")
+        for _, obj in ipairs(gcList) do
+            if type(obj) == "table" and type(obj.x) == "number" and type(obj.y) == "number" then
+                if obj.mode ~= "follow" and (obj.facing ~= nil or obj.moving ~= nil or obj.vx ~= nil or obj.speed ~= nil or obj.hp ~= nil) then
+                    cachedPlayerStateTbl = obj
+                    return obj
                 end
-            end
-        end
-
-        -- Prioritas 3: Deteksi entitas tepat di bawah titik tengah kamera top-down (radius < 14 studs)
-        local cam = Workspace.CurrentCamera
-        if cam then
-            local camPos = cam.CFrame.Position
-            local bestRoot = nil
-            local bestDistSq = 14 * 14
-
-            for _, desc in ipairs(Workspace:GetDescendants()) do
-                if desc:IsA("BasePart") and not desc.Anchored and desc.Name ~= "PK_PixelHoverShadow" then
-                    if (not lobbyChar or not desc:IsDescendantOf(lobbyChar)) and not isIgnoredName(desc.Name) then
-                        local model = desc:FindFirstAncestorOfClass("Model")
-                        if not model or not isIgnoredName(model.Name) then
-                            local dx = desc.Position.X - camPos.X
-                            local dz = desc.Position.Z - camPos.Z
-                            local dSq = (dx * dx) + (dz * dz)
-                            if dSq < bestDistSq then
-                                bestDistSq = dSq
-                                bestRoot = getEntityRoot(model) or desc
-                            end
-                        end
-                    end
-                end
-            end
-
-            if bestRoot then
-                local model = bestRoot:FindFirstAncestorOfClass("Model") or bestRoot
-                cachedEntity = {
-                    Model = model,
-                    Root = bestRoot,
-                    Label = model.Name .. " (Kamera)",
-                }
-                return cachedEntity
-            end
-        end
-
-        -- Prioritas 4: Fallback ke player.Character hanya jika memang berada di dekat kamera arena
-        if lobbyChar then
-            local cRoot = lobbyChar:FindFirstChild("HumanoidRootPart")
-            if cRoot and isPartNearCameraXZ(cRoot, 75) then
-                cachedEntity = {
-                    Model = lobbyChar,
-                    Root = cRoot,
-                    Label = "Character Arena",
-                }
-                return cachedEntity
             end
         end
 
         return nil
     end
 
-    -- ======================================================
-    -- 2. SISTEM PIXEL HOVER-FLY & NOCLIP TEMBOK BATASAN
-    -- ======================================================
-    local RENDER_BIND_NAME = "PK_PixelArena_EntityFly_Override"
-    local CAM_BIND_NAME    = "PK_PixelArena_CameraLift_Override"
+    -- Temukan frame visual pemain lokal di PlayerGui -> GameView -> World -> Players
+    local function findLocalPlayer2DVisual()
+        local gameView = playerGui:FindFirstChild("GameView")
+        local world = gameView and gameView:FindFirstChild("World")
+        local playersLayer = world and world:FindFirstChild("Players")
+        if not playersLayer then return nil end
 
-    local freeOffset = Vector3.zero
-    local currentLiftY = 0
-    local targetLiftY = 0
+        local byUserId = playersLayer:FindFirstChild(tostring(player.UserId))
+        if byUserId and byUserId:IsA("GuiObject") then
+            return byUserId
+        end
+
+        local byName = playersLayer:FindFirstChild(player.Name) or playersLayer:FindFirstChild(player.DisplayName)
+        if byName and byName:IsA("GuiObject") then
+            return byName
+        end
+
+        -- Fallback: container pemain lokal biasanya berada tepat di tengah viewport
+        local cam = workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+        local screenCenter = vp * 0.5
+        local bestGui = nil
+        local bestDist = 80
+
+        for _, child in ipairs(playersLayer:GetChildren()) do
+            if child:IsA("GuiObject") and child.Visible then
+                local center = child.AbsolutePosition + (child.AbsoluteSize * 0.5)
+                local d = (center - screenCenter).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    bestGui = child
+                end
+            end
+        end
+
+        return bestGui
+    end
+
+    -- ======================================================
+    -- 3. LOOP PIXEL HOVER-FLY (GERAK TEMBUS TEMBOK + EFEK MELAYANG)
+    -- ======================================================
+    local HOVER_RENDER_BIND = "PK_Pixel2D_HoverVisual"
     local hoverPhase = 0
-    local lastFrameEntityPos = nil
-    local disabledParts = {}
-    local hoverShadowPart = nil
+    local currentLift = 0
+    local lastVisualFrame = nil
+    local lastAppliedLift = 0
 
-    local function destroyHoverShadow()
-        if hoverShadowPart then
-            pcall(function() hoverShadowPart:Destroy() end)
-            hoverShadowPart = nil
+    local function restoreVisualLift()
+        if lastVisualFrame and lastVisualFrame.Parent and lastAppliedLift ~= 0 then
+            local p = lastVisualFrame.Position
+            lastVisualFrame.Position = UDim2.new(p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset + lastAppliedLift)
         end
+        lastVisualFrame = nil
+        lastAppliedLift = 0
+        currentLift = 0
     end
 
-    local function ensureHoverShadow()
-        if hoverShadowPart and hoverShadowPart.Parent then
-            return hoverShadowPart
-        end
-        local shadow = Instance.new("Part")
-        shadow.Name = "PK_PixelHoverShadow"
-        shadow.Shape = Enum.PartType.Cylinder
-        shadow.Size = Vector3.new(0.15, 3.8, 3.8)
-        shadow.Color = Color3.fromRGB(10, 12, 16)
-        shadow.Material = Enum.Material.SmoothPlastic
-        shadow.Transparency = 0.42
-        shadow.Anchored = true
-        shadow.CanCollide = false
-        shadow.CanQuery = false
-        shadow.CanTouch = false
-        shadow.CastShadow = false
-        shadow.Parent = Workspace
-        hoverShadowPart = shadow
-        return shadow
-    end
-
-    local function restoreBoundaryParts()
-        for part, props in pairs(disabledParts) do
-            if part and part.Parent then
-                pcall(function()
-                    part.CanCollide = props.CanCollide
-                    part.CanQuery = props.CanQuery
-                end)
+    local function get2DMoveVector()
+        local dx, dy = 0, 0
+        if not UserInputService:GetFocusedTextBox() then
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
+                dy -= 1
             end
-        end
-        disabledParts = {}
-    end
-
-    local function getFlatScreenAxes()
-        local cam = Workspace.CurrentCamera
-        local forward = Vector3.new(0, 0, -1)
-        local right = Vector3.new(1, 0, 0)
-
-        if cam then
-            local look = cam.CFrame.LookVector
-            local flatLook = Vector3.new(look.X, 0, look.Z)
-            if flatLook.Magnitude > 0.05 then
-                forward = flatLook.Unit
-            else
-                local up = cam.CFrame.UpVector
-                local flatUp = Vector3.new(up.X, 0, up.Z)
-                if flatUp.Magnitude > 0.05 then
-                    forward = flatUp.Unit
-                end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
+                dy += 1
             end
-
-            local camRight = cam.CFrame.RightVector
-            local flatRight = Vector3.new(camRight.X, 0, camRight.Z)
-            if flatRight.Magnitude > 0.05 then
-                right = flatRight.Unit
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
+                dx -= 1
+            end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
+                dx += 1
             end
         end
 
-        return forward, right
-    end
-
-    local function translateEntityByDelta(entity, delta)
-        if not entity or delta.Magnitude < 0.0001 then return end
-        local root = entity.Root
-        local model = entity.Model
-
-        if model and model:IsA("Model") and model ~= Workspace then
-            local movedAny = false
-            for _, desc in ipairs(model:GetDescendants()) do
-                if desc:IsA("BasePart") then
-                    desc.CanCollide = false
-                    desc.CanQuery = false
-                    desc.AssemblyLinearVelocity = Vector3.zero
-                    desc.CFrame = desc.CFrame + delta
-                    movedAny = true
-                end
+        -- Dukungan analog sentuh HP
+        if dx == 0 and dy == 0 then
+            local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+            if hum and hum.MoveDirection.Magnitude > 0.05 then
+                dx = hum.MoveDirection.X
+                dy = hum.MoveDirection.Z
             end
-            if not movedAny and root and root.Parent then
-                root.CFrame = root.CFrame + delta
-            end
-        elseif root and root.Parent then
-            root.CanCollide = false
-            root.CanQuery = false
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.CFrame = root.CFrame + delta
         end
+
+        local len = math.sqrt((dx * dx) + (dy * dy))
+        if len > 0.001 then
+            return dx / len, dy / len
+        end
+        return 0, 0
     end
 
     local function setPixelFly(enabled)
         state.PixelFlyEnabled = enabled
-        pcall(function() RunService:UnbindFromRenderStep(RENDER_BIND_NAME) end)
-        pcall(function() RunService:UnbindFromRenderStep(CAM_BIND_NAME) end)
+        pcall(function() RunService:UnbindFromRenderStep(HOVER_RENDER_BIND) end)
 
         if enabled then
-            freeOffset = Vector3.zero
-            currentLiftY = 0
-            targetLiftY = state.HoverHeight
-            lastFrameEntityPos = nil
+            installMapGeometryNoclip()
+            hoverPhase = 0
+            currentLift = 0
 
-            -- Prioritas Last + 100: Menimpa pembatasan dinding & menggeser entitas pixel arena sebelum frame dirender
-            RunService:BindToRenderStep(RENDER_BIND_NAME, Enum.RenderPriority.Last.Value + 100, function(dt)
+            -- RenderPriority.Last + 100: Mengangkat sprite pemain di GameView.World.Players di atas bayangannya
+            RunService:BindToRenderStep(HOVER_RENDER_BIND, Enum.RenderPriority.Last.Value + 100, function(dt)
                 if not state.PixelFlyEnabled then return end
 
-                local entity = findRealPixelEntity()
-                if not entity or not entity.Root or not entity.Root.Parent then
-                    return
+                local vis = findLocalPlayer2DVisual()
+                if not vis then return end
+
+                if lastVisualFrame and lastVisualFrame ~= vis then
+                    restoreVisualLift()
                 end
 
-                local root = entity.Root
-                local activeSpeed = state.SpeedBoostEnabled and state.BoostFlySpeed or state.BaseFlySpeed
-                local forward, right = getFlatScreenAxes()
-                local moveInput = Vector3.zero
+                hoverPhase += dt * 4.5
+                local targetLift = state.HoverLiftPx + (math.sin(hoverPhase) * 3.5)
+                currentLift += (targetLift - currentLift) * math.min(1, dt * 14)
 
-                if not UserInputService:GetFocusedTextBox() then
-                    if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then
-                        moveInput += forward
-                    end
-                    if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then
-                        moveInput -= forward
-                    end
-                    if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
-                        moveInput += right
-                    end
-                    if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then
-                        moveInput -= right
-                    end
+                local liftPx = math.floor(currentLift + 0.5)
+                local p = vis.Position
+                vis.Position = UDim2.new(p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset - liftPx)
 
-                    local vert = 0
-                    if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-                        vert += 1
-                    end
-                    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-                        vert -= 1
-                    end
-                    if vert ~= 0 then
-                        targetLiftY = math.clamp(targetLiftY + (vert * (activeSpeed * 0.6) * dt), 2.0, 20.0)
-                    end
-                end
-
-                -- Dukungan kontrol sentuh / analog HP melalui MoveDirection
-                local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-                if moveInput.Magnitude < 0.05 and hum and hum.MoveDirection.Magnitude > 0.05 then
-                    moveInput = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
-                end
-
-                -- Jika entitas tertahan dinding saat tombol arah ditekan, tambahkan offset bebas agar menembus tembok
-                if moveInput.Magnitude > 0.05 then
-                    local dirUnit = moveInput.Unit
-                    local gameMoved = 0
-                    if lastFrameEntityPos then
-                        local frameDelta = Vector3.new(
-                            root.Position.X - lastFrameEntityPos.X,
-                            0,
-                            root.Position.Z - lastFrameEntityPos.Z
-                        )
-                        gameMoved = math.max(0, frameDelta:Dot(dirUnit))
-                    end
-                    local desiredStep = activeSpeed * dt
-                    local extraStep = math.max(desiredStep * 0.45, desiredStep - gameMoved)
-                    freeOffset += dirUnit * extraStep
-                end
-
-                hoverPhase += dt * 4.2
-                local desiredLift = targetLiftY + (math.sin(hoverPhase) * 0.45)
-                currentLiftY += (desiredLift - currentLiftY) * math.min(1, dt * 14)
-
-                local totalDelta = Vector3.new(freeOffset.X, currentLiftY, freeOffset.Z)
-                translateEntityByDelta(entity, totalDelta)
-
-                lastFrameEntityPos = root.Position - totalDelta
-
-                -- Bayangan di atas lantai tepat di bawah koordinat horizontal entitas pixel
-                local shadow = ensureHoverShadow()
-                local floorY = root.Position.Y - currentLiftY - 1.2
-                local scale = math.clamp(1 - (currentLiftY * 0.025), 0.55, 1.0)
-                shadow.Size = Vector3.new(0.15, 3.8 * scale, 3.8 * scale)
-                shadow.CFrame = CFrame.new(root.Position.X, floorY, root.Position.Z) * CFrame.Angles(0, 0, math.rad(90))
-            end)
-
-            -- Geser kamera mengikuti freeOffset agar karakter bisa menjelajah seluruh area di balik tembok
-            RunService:BindToRenderStep(CAM_BIND_NAME, Enum.RenderPriority.Camera.Value + 10, function()
-                if not state.PixelFlyEnabled then return end
-                local cam = Workspace.CurrentCamera
-                if cam then
-                    cam.CFrame = cam.CFrame + Vector3.new(freeOffset.X, -(currentLiftY * 0.65), freeOffset.Z)
-                end
+                lastVisualFrame = vis
+                lastAppliedLift = liftPx
             end)
         else
-            destroyHoverShadow()
-            restoreBoundaryParts()
-            freeOffset = Vector3.zero
-            currentLiftY = 0
-            targetLiftY = 0
-            lastFrameEntityPos = nil
+            restoreVisualLift()
         end
     end
 
-    -- Nonaktifkan CanCollide & CanQuery pada tembok, pagar, dan pembatas di sekitar entitas pixel
-    trackConn(RunService.Stepped:Connect(function()
+    -- Geser langsung koordinat (x, y) di memori LocalController agar menembus seluruh tembok 2D
+    trackConn(RunService.Heartbeat:Connect(function(dt)
         if not state.PixelFlyEnabled then return end
 
-        local entity = findRealPixelEntity()
-        if not entity or not entity.Root or not entity.Root.Parent then return end
+        installMapGeometryNoclip()
+        local pState = findLocalPlayerStateTable()
+        if not pState then return end
 
-        local root = entity.Root
-        local params = OverlapParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = { entity.Model }
-
-        local ok, parts = pcall(function()
-            return Workspace:GetPartBoundsInRadius(root.Position, 32, params)
-        end)
-
-        if ok and type(parts) == "table" then
-            for _, part in ipairs(parts) do
-                if part:IsA("BasePart") and part ~= hoverShadowPart and part.Anchored then
-                    local floorRefY = root.Position.Y - currentLiftY - 0.5
-                    local isMainFloor = (part.Size.X > 60 and part.Size.Z > 60 and part.Position.Y < floorRefY)
-                    if not isMainFloor and (part.CanCollide or part.CanQuery) then
-                        if not disabledParts[part] then
-                            disabledParts[part] = {
-                                CanCollide = part.CanCollide,
-                                CanQuery = part.CanQuery,
-                            }
-                        end
-                        part.CanCollide = false
-                        part.CanQuery = false
-                    end
-                end
+        local mx, my = get2DMoveVector()
+        if mx ~= 0 or my ~= 0 then
+            local speed = state.SpeedBoostEnabled and state.BoostFlySpeed or state.BaseFlySpeed
+            pState.x = pState.x + (mx * speed * dt)
+            pState.y = pState.y + (my * speed * dt)
+            if mx > 0.1 then
+                pState.facing = 1
+            elseif mx < -0.1 then
+                pState.facing = -1
             end
         end
     end))
 
     -- ======================================================
-    -- 3. SISTEM ULTRA RAPID FIRE (BYPASS KECEPATAN TEMBAK)
+    -- 4. ULTRA RAPID FIRE (PATCH DEFS.GUNS, GUNLOOPS & REMOTES)
     -- ======================================================
-    local sharedEnv = (getgenv and getgenv()) or _G
-    sharedEnv._PK_PX_RapidState = state
+    local backupGunStats = {}
+    local gunsPatched = false
 
-    local COOLDOWN_KEYS = {
+    local FIRE_DELAY_KEYS = {
         cooldown = true, firerate = true, fire_rate = true,
-        shootdelay = true, shotdelay = true, attackdelay = true,
-        attackspeed = true, reloadtime = true, delay = true,
-        interval = true, nextfire = true, lastshot = true,
-        lastfire = true, cd = true, rate = true, rpm = true,
-        fireinterval = true, attackrate = true, shoottime = true
+        firedelay = true, fire_delay = true, delay = true,
+        interval = true, shootdelay = true, shotdelay = true,
+        burstdelay = true, reload = true, reloadtime = true,
+        cd = true, rate = true, rps = true, rpm = true
     }
 
-    local DEBOUNCE_KEYS = {
-        debounce = true, isfiring = true, shooting = true,
-        oncooldown = true, canfire = true, canshoot = true
-    }
+    local function applyGunsPatch(enable)
+        local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+        if not sharedFolder then return end
 
-    local patchedTables = setmetatable({}, { __mode = "k" })
+        local defsFolder = sharedFolder:FindFirstChild("Defs")
+        local gunsMod = defsFolder and defsFolder:FindFirstChild("Guns")
+        local gunFeelMod = sharedFolder:FindFirstChild("GunFeel")
 
-    local function patchWeaponMemory()
+        local targets = {
+            safeRequire(gunsMod),
+            safeRequire(gunFeelMod),
+        }
+
+        local function walkAndPatch(tbl, pathPrefix)
+            if type(tbl) ~= "table" then return end
+            makeTableWritable(tbl)
+
+            for k, v in pairs(tbl) do
+                local keyStr = tostring(k)
+                local fullPath = pathPrefix .. "." .. keyStr
+                if type(v) == "table" then
+                    walkAndPatch(v, fullPath)
+                elseif type(v) == "number" then
+                    local low = keyStr:lower()
+                    if FIRE_DELAY_KEYS[low] then
+                        if enable then
+                            if backupGunStats[fullPath] == nil then
+                                backupGunStats[fullPath] = { tbl = tbl, key = k, val = v }
+                            end
+                            -- Jika nilai awal besar (> 3), berarti satuan peluru/detik (RPS/RPM); jika kecil, berarti jeda detik
+                            if (low == "firerate" or low == "fire_rate" or low == "rps" or low == "rpm" or low == "rate") and v > 3 then
+                                pcall(function() tbl[k] = 90 end)
+                            else
+                                pcall(function() tbl[k] = 0.012 end)
+                            end
+                        else
+                            local saved = backupGunStats[fullPath]
+                            if saved then
+                                pcall(function() saved.tbl[saved.key] = saved.val end)
+                            end
+                        end
+                    end
+                elseif type(v) == "boolean" and keyStr:lower() == "auto" then
+                    if enable then
+                        if backupGunStats[fullPath] == nil then
+                            backupGunStats[fullPath] = { tbl = tbl, key = k, val = v }
+                        end
+                        pcall(function() tbl[k] = true end)
+                    else
+                        local saved = backupGunStats[fullPath]
+                        if saved then
+                            pcall(function() saved.tbl[saved.key] = saved.val end)
+                        end
+                    end
+                end
+            end
+        end
+
+        for idx, modTbl in ipairs(targets) do
+            if type(modTbl) == "table" then
+                walkAndPatch(modTbl, "MOD_" .. tostring(idx))
+                gunsPatched = enable
+            end
+        end
+    end
+
+    -- Nolkan timer tembakan di upvalue GunLoops / LocalController secara berkala
+    local function resetGunLoopTimers()
         if type(getgc) ~= "function" then return end
         local ok, gcList = pcall(getgc, true)
         if not ok or type(gcList) ~= "table" then return end
 
         for _, obj in ipairs(gcList) do
-            if type(obj) == "table" and not patchedTables[obj] then
-                local hasWeaponStats = false
+            if type(obj) == "table" then
                 for k, v in pairs(obj) do
-                    if type(k) == "string" then
+                    if type(k) == "string" and type(v) == "number" then
                         local low = k:lower()
-                        if COOLDOWN_KEYS[low] and type(v) == "number" then
-                            hasWeaponStats = true
-                            break
-                        end
-                    end
-                end
-
-                if hasWeaponStats then
-                    patchedTables[obj] = true
-                    for k, v in pairs(obj) do
-                        if type(k) == "string" then
-                            local low = k:lower()
-                            if COOLDOWN_KEYS[low] and type(v) == "number" then
-                                if low == "attackspeed" or low == "firerate" or low == "rate" or low == "rpm" then
-                                    if v > 2 then
-                                        pcall(function() obj[k] = 999 end)
-                                    else
-                                        pcall(function() obj[k] = 0.005 end)
-                                    end
-                                else
-                                    pcall(function() obj[k] = 0.005 end)
-                                end
-                            elseif DEBOUNCE_KEYS[low] and type(v) == "boolean" then
-                                local targetBool = (low == "canfire" or low == "canshoot")
-                                pcall(function() obj[k] = targetBool end)
-                            end
-                        end
-                    end
-                end
-            elseif type(obj) == "function" and islclosure and islclosure(obj) and not isexecutorclosure(obj) then
-                -- Reset upvalue cooldown / lastFire pada loop senjata klien
-                if type(debug) == "table" and type(debug.getupvalues) == "function" and type(debug.setupvalue) == "function" then
-                    local okUp, ups = pcall(debug.getupvalues, obj)
-                    if okUp and type(ups) == "table" then
-                        for idx, val in pairs(ups) do
-                            if type(val) == "number" and val > 0.04 and val < 2.5 then
-                                local infoOk, src = pcall(debug.info, obj, "s")
-                                if infoOk and type(src) == "string" then
-                                    local sLow = src:lower()
-                                    if sLow:find("weapon", 1, true) or sLow:find("gun", 1, true)
-                                        or sLow:find("shoot", 1, true) or sLow:find("combat", 1, true)
-                                    then
-                                        pcall(debug.setupvalue, obj, idx, 0.005)
-                                    end
-                                end
-                            end
+                        if (low == "cooldown" or low == "firetimer" or low == "shotcooldown" or low == "firedelay" or low == "cd") and v > 0.015 then
+                            pcall(function() obj[k] = 0.01 end)
                         end
                     end
                 end
@@ -572,174 +441,143 @@ return function(ctx)
         end
     end
 
-    local function resetEntityCooldowns()
-        local containers = {}
-        if player.Character then table.insert(containers, player.Character) end
-        if cachedEntity and cachedEntity.Model and cachedEntity.Model ~= player.Character then
-            table.insert(containers, cachedEntity.Model)
-        end
+    -- Gandakan paket tembakan pada Remotes.Request & Remotes.MatchEvents
+    local sharedEnv = (getgenv and getgenv()) or _G
+    sharedEnv._PK_PZ2D_RapidState = state
 
-        for _, container in ipairs(containers) do
-            for attrName, attrVal in pairs(container:GetAttributes()) do
-                local low = attrName:lower()
-                if COOLDOWN_KEYS[low] and type(attrVal) == "number" then
-                    container:SetAttribute(attrName, 0.005)
-                elseif DEBOUNCE_KEYS[low] and type(attrVal) == "boolean" then
-                    container:SetAttribute(attrName, (low == "canfire" or low == "canshoot"))
-                end
-            end
-
-            for _, desc in ipairs(container:GetDescendants()) do
-                local low = desc.Name:lower()
-                if desc:IsA("NumberValue") or desc:IsA("IntValue") then
-                    if COOLDOWN_KEYS[low] then
-                        desc.Value = 0
-                    end
-                elseif desc:IsA("BoolValue") then
-                    if DEBOUNCE_KEYS[low] then
-                        desc.Value = (low == "canfire" or low == "canshoot")
-                    end
-                end
-            end
-        end
-    end
-
-    if not sharedEnv._PK_PX_FireHooked then
-        sharedEnv._PK_PX_FireHooked = true
+    if not sharedEnv._PK_PZ2D_RemoteHooked then
+        sharedEnv._PK_PZ2D_RemoteHooked = true
         pcall(function()
-            if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
-                local isReplaying = false
-                local oldNamecall
-                oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-                    local method = getnamecallmethod()
-                    local st = sharedEnv._PK_PX_RapidState
+            local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
+            local reqRemote = remotesFolder and remotesFolder:FindFirstChild("Request")
+            local matchRemote = remotesFolder and remotesFolder:FindFirstChild("MatchEvents")
 
-                    if not checkcaller() and not isReplaying and st and st.RapidFireEnabled then
-                        if method == "FireServer" and typeof(self) == "Instance" and self:IsA("RemoteEvent") then
-                            local rName = self.Name:lower()
-                            if rName:find("fire", 1, true)
-                                or rName:find("shoot", 1, true)
-                                or rName:find("attack", 1, true)
-                                or rName:find("bullet", 1, true)
-                                or rName:find("weapon", 1, true)
-                                or rName:find("gun", 1, true)
-                                or rName:find("hit", 1, true)
-                                or rName:find("damage", 1, true)
-                                or rName:find("combat", 1, true)
+            if type(hookfunction) == "function" and reqRemote and reqRemote:IsA("RemoteEvent") then
+                local isBursting = false
+                local oldFireServer
+                oldFireServer = hookfunction(reqRemote.FireServer, function(self, ...)
+                    local st = sharedEnv._PK_PZ2D_RapidState
+                    if not checkcaller() and not isBursting and st and st.RapidFireEnabled then
+                        if self == reqRemote or self == matchRemote then
+                            local args = { ... }
+                            local firstArg = tostring(args[1] or ""):lower()
+                            if firstArg:find("shoot", 1, true)
+                                or firstArg:find("fire", 1, true)
+                                or firstArg:find("bullet", 1, true)
+                                or firstArg:find("hit", 1, true)
+                                or firstArg:find("attack", 1, true)
                             then
-                                local args = { ... }
-                                isReplaying = true
-                                local extraShots = math.clamp((st.BurstCount or 5) - 1, 1, 10)
+                                isBursting = true
+                                local extra = math.clamp((st.BurstMultiplier or 4) - 1, 1, 8)
                                 task.spawn(function()
-                                    for _ = 1, extraShots do
-                                        pcall(function()
-                                            self:FireServer(unpack(args))
-                                        end)
+                                    for _ = 1, extra do
+                                        pcall(oldFireServer, self, unpack(args))
                                     end
                                 end)
-                                isReplaying = false
+                                isBursting = false
                             end
                         end
                     end
-
-                    return oldNamecall(self, ...)
+                    return oldFireServer(self, ...)
                 end)
             end
         end)
     end
 
-    local memScanTimer = 0
+    local rapidTimer = 0
     trackConn(RunService.Heartbeat:Connect(function(dt)
         if not state.RapidFireEnabled then return end
-
-        resetEntityCooldowns()
-
-        memScanTimer += dt
-        if memScanTimer >= 1.0 then
-            memScanTimer = 0
-            patchWeaponMemory()
+        rapidTimer += dt
+        if rapidTimer >= 0.45 then
+            rapidTimer = 0
+            if not gunsPatched then
+                applyGunsPatch(true)
+            end
+            resetGunLoopTimers()
         end
     end))
 
     -- ======================================================
-    -- 4. ANTARMUKA MENU TAB + DIAGNOSTIK ENTITAS ARENA
+    -- 5. ANTARMUKA MENU TAB (PAPMA KEUH)
     -- ======================================================
     if ctx and ctx.CreateTab then
         local page = ctx.CreateTab("Pixel Shooter", "👾", 10)
 
         local _, statusBannerLbl = ctx.AddInfoBanner(
             page,
-            "Mendeteksi entitas pixel di arena...",
+            "Menghubungkan ke engine 2D Pixel...",
             ctx.Theme.AccentDark,
             ctx.Theme.Accent
         )
 
         local function refreshBanner()
             if not statusBannerLbl then return end
-            local ent = findRealPixelEntity()
-            local targetLabel = ent and ent.Label or "Belum terdeteksi (masuk ke arena)"
+            local pState = findLocalPlayerStateTable()
+            local coordText = pState
+                and string.format("Pos 2D: (%.0f, %.0f)", pState.x, pState.y)
+                or "Mencari koordinat 2D..."
 
-            local activeParts = {}
+            local active = {}
             if state.PixelFlyEnabled then
-                table.insert(activeParts, state.SpeedBoostEnabled and "Hover-Fly Cepat" or "Hover-Fly")
+                table.insert(active, state.SpeedBoostEnabled and "Hover-Fly Cepat" or "Hover-Fly")
             end
             if state.RapidFireEnabled then
-                table.insert(activeParts, "Ultra Rapid Fire")
+                table.insert(active, "Ultra Rapid Fire")
             end
 
-            if #activeParts > 0 then
+            if #active > 0 then
                 statusBannerLbl.TextColor3 = ctx.Theme.Success
-                statusBannerLbl.Text = string.format("%s • Target: %s", table.concat(activeParts, " + "), targetLabel)
+                statusBannerLbl.Text = string.format("%s • %s", table.concat(active, " + "), coordText)
             else
                 statusBannerLbl.TextColor3 = ctx.Theme.Accent
-                statusBannerLbl.Text = "Entitas Arena: " .. targetLabel
+                statusBannerLbl.Text = "Engine 2D Siap • " .. coordText
             end
         end
 
-        -- Perbarui status entitas arena setiap 1 detik
-        local bannerTimer = 0
+        local uiTimer = 0
         trackConn(RunService.Heartbeat:Connect(function(dt)
-            bannerTimer += dt
-            if bannerTimer >= 1.0 then
-                bannerTimer = 0
+            uiTimer += dt
+            if uiTimer >= 0.6 then
+                uiTimer = 0
                 refreshBanner()
             end
         end))
 
-        ctx.AddSectionHeader(page, "Gerakan & Tembus Batasan")
+        ctx.AddSectionHeader(page, "Gerakan & Tembus Batasan 2D")
 
-        ctx.AddToggle(page, "Pixel Hover-Fly (Noclip)", "Melayang & menembus tembok batasan (WASD/Analog + Space/Ctrl)", false, function(v)
+        ctx.AddToggle(page, "Pixel Hover-Fly (Noclip)", "Melayang di atas bayangan & menembus tembok batasan 2D", false, function(v)
             setPixelFly(v)
             refreshBanner()
         end)
 
-        ctx.AddToggle(page, "Speed Boost Terbang", "Tingkatkan kecepatan melayang menjadi 2x lebih cepat", false, function(v)
+        ctx.AddToggle(page, "Speed Boost Terbang", "Gandakan kecepatan gerak melayang di arena", false, function(v)
             state.SpeedBoostEnabled = v
             refreshBanner()
         end)
 
         ctx.AddSectionHeader(page, "Senjata & Serangan")
 
-        ctx.AddToggle(page, "Ultra Rapid Fire", "Serangan sangat cepat mengabaikan cooldown tembak normal", false, function(v)
+        ctx.AddToggle(page, "Ultra Rapid Fire", "Bypass cooldown Defs.Guns & GunLoops untuk tembakan super cepat", false, function(v)
             state.RapidFireEnabled = v
-            sharedEnv._PK_PX_RapidState = state
+            sharedEnv._PK_PZ2D_RapidState = state
+            applyGunsPatch(v)
             if v then
-                patchedTables = setmetatable({}, { __mode = "k" })
-                patchWeaponMemory()
+                resetGunLoopTimers()
             end
             refreshBanner()
         end)
     else
         setPixelFly(true)
         state.RapidFireEnabled = true
-        patchWeaponMemory()
+        applyGunsPatch(true)
     end
 
     if ctx and ctx.RegisterCleanup then
         ctx.RegisterCleanup(function()
             setPixelFly(false)
             state.RapidFireEnabled = false
-            sharedEnv._PK_PX_RapidState = state
+            sharedEnv._PK_PZ2D_RapidState = state
+            applyGunsPatch(false)
             for _, c in ipairs(connections) do
                 pcall(function() c:Disconnect() end)
             end
