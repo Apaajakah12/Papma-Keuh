@@ -4,8 +4,8 @@
     Place ID: 133429828096108 (Lobby) & 134888121143501 (Arena)
     Arsitektur Target:
     - PlayerGui (GameView.World.Players & GameGround.World.Shade)
-    - ReplicatedStorage.Shared.MapGeometry (Closure Hook Noclip 2D)
-    - Client.Match.LocalController & Controls (Vector2 / State)
+    - ReplicatedStorage.Shared.MapGeometry & Platformer (Deep Hook)
+    - Client.Match.LocalController & Controls (Upvalue & Speed)
     - ReplicatedStorage.Shared.Defs.Guns & GunLoops (Rapid Fire)
     ==========================================================
 ]]
@@ -22,9 +22,9 @@ return function(ctx)
     local state = {
         PixelFlyEnabled = false,
         SpeedBoostEnabled = false,
-        BaseFlySpeed = 280,   -- piksel/detik saat melayang
-        BoostFlySpeed = 620,  -- piksel/detik saat speed boost aktif
-        HoverLiftPx = 24,     -- ketinggian melayang visual (piksel di atas bayangan)
+        BaseFlySpeed = 300,   -- piksel/detik saat melayang
+        BoostFlySpeed = 650,  -- piksel/detik saat speed boost aktif
+        HoverLiftPx = 26,     -- ketinggian melayang visual (piksel di atas bayangan)
         RapidFireEnabled = false,
         BurstMultiplier = 4,
     }
@@ -58,21 +58,24 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- 1. CLOSURE HOOK MAPGEOMETRY (NOCLIP TEMBOK & BATAS 2D)
+    -- 1. DEEP HOOK MAPGEOMETRY & PLATFORMER (NOCLIP 2D)
     -- ======================================================
-    local mapGeoHooked = false
+    local hookedFunctions = setmetatable({}, { __mode = "k" })
+    local patchedGeoObjects = setmetatable({}, { __mode = "k" })
+    local mapGeoInstalled = false
 
     local function isCallerPlayerMovement()
         if type(debug) ~= "table" or type(debug.info) ~= "function" then
             return true
         end
-        for level = 2, 5 do
+        for level = 2, 6 do
             local okS, s = pcall(debug.info, level, "s")
             if okS and type(s) == "string" then
                 local low = s:lower()
                 if low:find("localcontroller", 1, true)
                     or low:find("controls", 1, true)
                     or low:find("platformer", 1, true)
+                    or low:find("rooftop", 1, true)
                     or low:find("player", 1, true)
                 then
                     return true
@@ -89,7 +92,7 @@ return function(ctx)
         return true
     end
 
-    local function buildMapGeoWrapper(fnName, origFn)
+    local function wrapCollisionFunc(fnName, origFn)
         local low = tostring(fnName):lower()
         return function(...)
             if not state.PixelFlyEnabled or not isCallerPlayerMovement() then
@@ -98,7 +101,7 @@ return function(ctx)
 
             local args = { ... }
 
-            -- Bypass pengecekan tabrakan dinding/batas (kembalikan false = tidak menabrak)
+            -- Bypass pengecekan tabrakan dinding / jurang / batas atap
             if low:find("block", 1, true)
                 or low:find("wall", 1, true)
                 or low:find("solid", 1, true)
@@ -108,22 +111,29 @@ return function(ctx)
                 or low:find("segment", 1, true)
                 or low:find("circle", 1, true)
                 or low:find("box", 1, true)
+                or low:find("void", 1, true)
+                or low:find("fall", 1, true)
+                or low:find("pit", 1, true)
             then
                 return false
             end
 
-            -- Bypass pengecekan area valid/bebas (kembalikan true = area bebas dilewati)
+            -- Bypass pengecekan area valid/bebas (kembalikan true = bebas dilalui)
             if low:find("pass", 1, true)
                 or low:find("free", 1, true)
                 or low:find("clear", 1, true)
                 or low:find("valid", 1, true)
                 or low:find("walk", 1, true)
                 or low:find("inside", 1, true)
+                or low:find("can", 1, true)
+                or low:find("allow", 1, true)
+                or low:find("ground", 1, true)
+                or low:find("floor", 1, true)
             then
                 return true
             end
 
-            -- Bypass resolusi tumbukan / clamp batas peta (kembalikan posisi tujuan langsung)
+            -- Bypass resolusi tumbukan / clamp batas peta
             if low:find("resolve", 1, true)
                 or low:find("move", 1, true)
                 or low:find("slide", 1, true)
@@ -133,10 +143,10 @@ return function(ctx)
                 or low:find("constrain", 1, true)
                 or low:find("step", 1, true)
                 or low:find("bound", 1, true)
+                or low:find("clip", 1, true)
             then
                 for i = 1, math.min(#args, 4) do
                     if typeof(args[i]) == "Vector2" then
-                        -- Jika ada argumen kedua berupa Vector2 delta/target, tangani dengan aman
                         if typeof(args[i + 1]) == "Vector2" and low:find("move", 1, true) then
                             return args[i] + args[i + 1]
                         end
@@ -144,8 +154,14 @@ return function(ctx)
                     end
                 end
                 if type(args[1]) == "table" and type(args[2]) == "number" and type(args[3]) == "number" then
+                    if type(args[4]) == "number" and type(args[5]) == "number" and low:find("move", 1, true) then
+                        return args[2] + args[4], args[3] + args[5]
+                    end
                     return args[2], args[3]
                 elseif type(args[1]) == "number" and type(args[2]) == "number" then
+                    if type(args[3]) == "number" and type(args[4]) == "number" and low:find("move", 1, true) then
+                        return args[1] + args[3], args[2] + args[4]
+                    end
                     return args[1], args[2]
                 end
             end
@@ -154,31 +170,84 @@ return function(ctx)
         end
     end
 
-    local function installMapGeometryNoclip()
-        if mapGeoHooked then return end
-        local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
-        local mapGeoMod = sharedFolder and sharedFolder:FindFirstChild("MapGeometry")
-        local mapGeo = safeRequire(mapGeoMod)
+    local function hookGeoTableMethods(tbl, depth)
+        depth = depth or 0
+        if type(tbl) ~= "table" or depth > 2 or patchedGeoObjects[tbl] then return end
+        patchedGeoObjects[tbl] = true
+        makeTableWritable(tbl)
 
-        if type(mapGeo) == "table" then
-            mapGeoHooked = true
-            makeTableWritable(mapGeo)
-
-            for fnName, fnVal in pairs(mapGeo) do
-                if type(fnVal) == "function" then
+        for k, v in pairs(tbl) do
+            local keyName = tostring(k)
+            if type(v) == "function" and not hookedFunctions[v] then
+                if keyName:lower() == "new" then
+                    local origNew = v
+                    local wrappedNew = function(...)
+                        local instance = origNew(...)
+                        if type(instance) == "table" then
+                            hookGeoTableMethods(instance, depth + 1)
+                            local mt = getmetatable(instance)
+                            if type(mt) == "table" and type(mt.__index) == "table" then
+                                hookGeoTableMethods(mt.__index, depth + 1)
+                            end
+                        end
+                        return instance
+                    end
+                    hookedFunctions[wrappedNew] = true
                     if type(hookfunction) == "function" then
-                        local origFn
-                        local wrapper = buildMapGeoWrapper(fnName, function(...)
-                            return origFn(...)
-                        end)
-                        local okHook, hooked = pcall(hookfunction, fnVal, wrapper)
-                        if okHook and hooked then
-                            origFn = hooked
+                        local okH, old = pcall(hookfunction, v, wrappedNew)
+                        if okH and old then origNew = old else pcall(function() tbl[k] = wrappedNew end) end
+                    else
+                        pcall(function() tbl[k] = wrappedNew end)
+                    end
+                else
+                    local origFn = v
+                    local wrappedFn = wrapCollisionFunc(keyName, function(...)
+                        return origFn(...)
+                    end)
+                    hookedFunctions[wrappedFn] = true
+                    if type(hookfunction) == "function" then
+                        local okH, old = pcall(hookfunction, v, wrappedFn)
+                        if okH and old then
+                            origFn = old
+                            hookedFunctions[v] = true
                         else
-                            mapGeo[fnName] = buildMapGeoWrapper(fnName, fnVal)
+                            pcall(function() tbl[k] = wrappedFn end)
                         end
                     else
-                        mapGeo[fnName] = buildMapGeoWrapper(fnName, fnVal)
+                        pcall(function() tbl[k] = wrappedFn end)
+                    end
+                end
+            end
+        end
+
+        local mt = getmetatable(tbl)
+        if type(mt) == "table" and type(mt.__index) == "table" then
+            hookGeoTableMethods(mt.__index, depth + 1)
+        end
+    end
+
+    local function installMapGeometryNoclip()
+        local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+        if sharedFolder then
+            local mapGeo = safeRequire(sharedFolder:FindFirstChild("MapGeometry"))
+            local platformer = safeRequire(sharedFolder:FindFirstChild("Platformer"))
+            if type(mapGeo) == "table" then hookGeoTableMethods(mapGeo, 0) end
+            if type(platformer) == "table" then hookGeoTableMethods(platformer, 0) end
+        end
+
+        -- Pindai juga instans MapGeometry yang sudah aktif di memori (upvalue LocalController)
+        if not mapGeoInstalled and type(getgc) == "function" then
+            mapGeoInstalled = true
+            local ok, gcList = pcall(getgc, true)
+            if ok and type(gcList) == "table" then
+                for _, obj in ipairs(gcList) do
+                    if type(obj) == "table" and not patchedGeoObjects[obj] then
+                        if (type(obj.walls) == "table" or type(obj.segments) == "table"
+                            or type(obj.rects) == "table" or type(obj.walkable) == "table"
+                            or type(obj.bridges) == "table" or type(obj.zones) == "table")
+                        then
+                            hookGeoTableMethods(obj, 0)
+                        end
                     end
                 end
             end
@@ -186,44 +255,34 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- 2. PELACAK POSISI 2D (VECTOR2 / TABLE / UPVALUE)
+    -- 2. PELACAK POSISI & KECEPATAN (UPVALUE / VECTOR2 / TABLE)
     -- ======================================================
     local cachedPosHandle = nil
     local lastPosScan = 0
 
-    local POS_KEY_PRIORITY = {
-        pos = 10, position = 10, playerpos = 10, coords = 9,
-        coord = 9, loc = 8, location = 8, worldpos = 9, p = 7
-    }
-
-    local function isLikelyPlayerTable(tbl)
-        if type(tbl) ~= "table" then return false end
-        if tbl.mode == "follow" then return false end -- abaikan pet
-        -- Pastikan bukan modul definisi statis
-        if tbl.Damage ~= nil or tbl.FireRate ~= nil or tbl.Price ~= nil then
-            return false
-        end
-        return (tbl.facing ~= nil or tbl.moving ~= nil or tbl.vx ~= nil
-            or tbl.vy ~= nil or tbl.vel ~= nil or tbl.velocity ~= nil
-            or tbl.speed ~= nil or tbl.hp ~= nil or tbl.maxHp ~= nil
-            or tbl.aim ~= nil or tbl.gun ~= nil or tbl.dash ~= nil)
+    local function isValidWorldCoord(val)
+        return type(val) == "number" and val == val and math.abs(val) < 100000
     end
 
     local function findPlayerPositionHandle()
-        -- Validasi handle yang sudah tersimpan
         if cachedPosHandle then
-            if cachedPosHandle.kind == "vec2_field" then
-                if typeof(cachedPosHandle.tbl[cachedPosHandle.key]) == "Vector2" then
-                    return cachedPosHandle
-                end
-            elseif cachedPosHandle.kind == "xy_field" then
+            local k = cachedPosHandle.kind
+            if k == "vec2_field" and typeof(cachedPosHandle.tbl[cachedPosHandle.key]) == "Vector2" then
+                return cachedPosHandle
+            elseif k == "xy_field" then
                 local t = cachedPosHandle.tbl
-                if type(t[cachedPosHandle.xk]) == "number" and type(t[cachedPosHandle.yk]) == "number" then
+                if isValidWorldCoord(t[cachedPosHandle.xk]) and isValidWorldCoord(t[cachedPosHandle.yk]) then
                     return cachedPosHandle
                 end
-            elseif cachedPosHandle.kind == "vec2_upval" then
+            elseif k == "vec2_upval" and type(debug) == "table" and type(debug.getupvalue) == "function" then
                 local okU, cur = pcall(debug.getupvalue, cachedPosHandle.fn, cachedPosHandle.idx)
                 if okU and typeof(cur) == "Vector2" then
+                    return cachedPosHandle
+                end
+            elseif k == "xy_upval" and type(debug) == "table" and type(debug.getupvalue) == "function" then
+                local okX, vx = pcall(debug.getupvalue, cachedPosHandle.fn, cachedPosHandle.xIdx)
+                local okY, vy = pcall(debug.getupvalue, cachedPosHandle.fn, cachedPosHandle.yIdx)
+                if okX and okY and isValidWorldCoord(vx) and isValidWorldCoord(vy) then
                     return cachedPosHandle
                 end
             end
@@ -243,53 +302,44 @@ return function(ctx)
         local bestHandle = nil
         local bestScore = -1
 
-        local function considerTable(tbl, baseBonus)
+        local function considerTable(tbl, bonus)
             if type(tbl) ~= "table" or tbl.mode == "follow" then return end
-            local bonus = baseBonus + (isLikelyPlayerTable(tbl) and 25 or 0)
+            if tbl.Damage ~= nil or tbl.FireRate ~= nil or tbl.Price ~= nil then return end
 
-            -- Cek field Vector2 (misal tbl.pos = Vector2.new(x, y))
+            local hasPlayerProps = (tbl.facing ~= nil or tbl.moving ~= nil or tbl.vx ~= nil
+                or tbl.vy ~= nil or tbl.vel ~= nil or tbl.speed ~= nil
+                or tbl.hp ~= nil or tbl.maxHp ~= nil or tbl.aim ~= nil or tbl.dash ~= nil)
+            local totalBonus = bonus + (hasPlayerProps and 25 or 0)
+
             for k, v in pairs(tbl) do
-                if typeof(v) == "Vector2" and v.Magnitude > 0.1 and v.Magnitude < 200000 then
+                if typeof(v) == "Vector2" and v.Magnitude > 0.1 and v.Magnitude < 100000 then
                     local kLow = tostring(k):lower()
-                    local keyScore = POS_KEY_PRIORITY[kLow] or 0
-                    if keyScore > 0 or bonus >= 25 then
-                        local score = bonus + keyScore
+                    if kLow == "pos" or kLow == "position" or kLow == "playerpos" or kLow == "worldpos" or totalBonus >= 25 then
+                        local score = totalBonus + 15
                         if score > bestScore then
                             bestScore = score
-                            bestHandle = {
-                                kind = "vec2_field",
-                                tbl = tbl,
-                                key = k,
-                                label = "Vec2." .. tostring(k),
-                            }
+                            bestHandle = { kind = "vec2_field", tbl = tbl, key = k, label = "Vec2." .. tostring(k) }
                         end
                     end
                 end
             end
 
-            -- Cek pasangan angka (x, y) atau (px, py) atau (posX, posY)
             local pairsToCheck = {
-                { "x", "y" }, { "X", "Y" }, { "px", "py" }, { "posX", "posY" }
+                { "x", "y" }, { "X", "Y" }, { "px", "py" }, { "posX", "posY" }, { "wx", "wy" }
             }
             for _, pair in ipairs(pairsToCheck) do
                 local xk, yk = pair[1], pair[2]
-                if type(tbl[xk]) == "number" and type(tbl[yk]) == "number" then
-                    local score = bonus + 8
+                if isValidWorldCoord(tbl[xk]) and isValidWorldCoord(tbl[yk]) then
+                    local score = totalBonus + 12
                     if score > bestScore then
                         bestScore = score
-                        bestHandle = {
-                            kind = "xy_field",
-                            tbl = tbl,
-                            xk = xk,
-                            yk = yk,
-                            label = string.format("Table(%s,%s)", xk, yk),
-                        }
+                        bestHandle = { kind = "xy_field", tbl = tbl, xk = xk, yk = yk, label = string.format("Pos(%s,%s)", xk, yk) }
                     end
                 end
             end
         end
 
-        -- Tahap 1: Periksa upvalue milik LocalController, Controls, dan View
+        -- Tahap 1: Cari di upvalue fungsi LocalController, Controls, Snapshot, dan View
         if type(debug) == "table" and type(debug.getupvalues) == "function" and type(debug.info) == "function" then
             for _, fn in ipairs(gcList) do
                 if type(fn) == "function" then
@@ -304,23 +354,41 @@ return function(ctx)
                         if isCtrl then
                             local okUp, ups = pcall(debug.getupvalues, fn)
                             if okUp and type(ups) == "table" then
+                                local numUpvals = {}
                                 for idx, val in pairs(ups) do
                                     if type(val) == "table" then
                                         considerTable(val, 40)
-                                        for _, subVal in pairs(val) do
-                                            if type(subVal) == "table" then
-                                                considerTable(subVal, 30)
+                                        for _, sub in pairs(val) do
+                                            if type(sub) == "table" then
+                                                considerTable(sub, 30)
                                             end
                                         end
-                                    elseif typeof(val) == "Vector2" and val.Magnitude > 1 and val.Magnitude < 200000 then
-                                        if type(debug.setupvalue) == "function" and 35 > bestScore then
-                                            bestScore = 35
-                                            bestHandle = {
-                                                kind = "vec2_upval",
-                                                fn = fn,
-                                                idx = idx,
-                                                label = "CtrlUpval(Vec2)",
-                                            }
+                                    elseif typeof(val) == "Vector2" and val.Magnitude > 1 and val.Magnitude < 100000 then
+                                        if type(debug.setupvalue) == "function" and 45 > bestScore then
+                                            bestScore = 45
+                                            bestHandle = { kind = "vec2_upval", fn = fn, idx = idx, label = "CtrlUpval(Vec2)" }
+                                        end
+                                    elseif isValidWorldCoord(val) and math.abs(val) > 25 then
+                                        table.insert(numUpvals, { idx = idx, val = val })
+                                    end
+                                end
+
+                                -- Deteksi pasangan upvalue angka (local x, y) pada fungsi kontroler utama
+                                if #numUpvals >= 2 and type(debug.setupvalue) == "function" and sLow:find("localcontroller", 1, true) then
+                                    table.sort(numUpvals, function(a, b) return a.idx < b.idx end)
+                                    for i = 1, #numUpvals - 1 do
+                                        if numUpvals[i + 1].idx == numUpvals[i].idx + 1 then
+                                            if 38 > bestScore then
+                                                bestScore = 38
+                                                bestHandle = {
+                                                    kind = "xy_upval",
+                                                    fn = fn,
+                                                    xIdx = numUpvals[i].idx,
+                                                    yIdx = numUpvals[i + 1].idx,
+                                                    label = "CtrlUpval(X,Y)",
+                                                }
+                                            end
+                                            break
                                         end
                                     end
                                 end
@@ -331,7 +399,7 @@ return function(ctx)
             end
         end
 
-        -- Tahap 2: Pindai seluruh tabel di memori jika belum ditemukan di upvalue
+        -- Tahap 2: Fallback pemindaian tabel memori
         if not bestHandle or bestScore < 30 then
             for _, obj in ipairs(gcList) do
                 if type(obj) == "table" then
@@ -354,6 +422,10 @@ return function(ctx)
         elseif h.kind == "vec2_upval" then
             local okU, v = pcall(debug.getupvalue, h.fn, h.idx)
             if okU and typeof(v) == "Vector2" then return v.X, v.Y end
+        elseif h.kind == "xy_upval" then
+            local okX, vx = pcall(debug.getupvalue, h.fn, h.xIdx)
+            local okY, vy = pcall(debug.getupvalue, h.fn, h.yIdx)
+            if okX and okY then return vx, vy end
         end
         return nil, nil
     end
@@ -376,14 +448,21 @@ return function(ctx)
                 pcall(debug.setupvalue, h.fn, h.idx, Vector2.new(v.X + dx, v.Y + dy))
                 return true
             end
+        elseif h.kind == "xy_upval" then
+            local okX, vx = pcall(debug.getupvalue, h.fn, h.xIdx)
+            local okY, vy = pcall(debug.getupvalue, h.fn, h.yIdx)
+            if okX and okY and type(vx) == "number" and type(vy) == "number" then
+                pcall(debug.setupvalue, h.fn, h.xIdx, vx + dx)
+                pcall(debug.setupvalue, h.fn, h.yIdx, vy + dy)
+                return true
+            end
         end
         return false
     end
 
     -- ======================================================
-    -- 3. VISUAL HOVER (GAMEVIEW.WORLD.PLAYERS) & INPUT GERAK
+    -- 3. POST-RENDERSTEPPED HOVER VISUAL & INPUT GERAK
     -- ======================================================
-    local HOVER_RENDER_BIND = "PK_Pixel2D_HoverVisual"
     local hoverPhase = 0
     local currentLift = 0
     local lastVisualFrame = nil
@@ -394,6 +473,12 @@ return function(ctx)
         local world = gameView and gameView:FindFirstChild("World")
         local playersLayer = world and world:FindFirstChild("Players")
         if not playersLayer then return nil end
+
+        local byId = playersLayer:FindFirstChild(tostring(player.UserId))
+        if byId and byId:IsA("GuiObject") then return byId end
+
+        local byName = playersLayer:FindFirstChild(player.Name) or playersLayer:FindFirstChild(player.DisplayName)
+        if byName and byName:IsA("GuiObject") then return byName end
 
         local visibleList = {}
         for _, child in ipairs(playersLayer:GetChildren()) do
@@ -410,7 +495,7 @@ return function(ctx)
         local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
         local screenCenter = vp * 0.5
         local bestGui = nil
-        local bestDist = 220
+        local bestDist = 260
 
         for _, child in ipairs(visibleList) do
             local center = child.AbsolutePosition + (child.AbsoluteSize * 0.5)
@@ -468,41 +553,44 @@ return function(ctx)
 
     local function setPixelFly(enabled)
         state.PixelFlyEnabled = enabled
-        pcall(function() RunService:UnbindFromRenderStep(HOVER_RENDER_BIND) end)
-
         if enabled then
             installMapGeometryNoclip()
             hoverPhase = 0
             currentLift = 0
-
-            -- RenderPriority.Last + 100: Mengangkat sprite pemain di atas bayangannya (GameGround.World.Shade)
-            RunService:BindToRenderStep(HOVER_RENDER_BIND, Enum.RenderPriority.Last.Value + 100, function(dt)
-                if not state.PixelFlyEnabled then return end
-
-                local vis = findLocalPlayer2DVisual()
-                if not vis then return end
-
-                if lastVisualFrame and lastVisualFrame ~= vis then
-                    restoreVisualLift()
-                end
-
-                hoverPhase += dt * 4.5
-                local targetLift = state.HoverLiftPx + (math.sin(hoverPhase) * 3.5)
-                currentLift += (targetLift - currentLift) * math.min(1, dt * 14)
-
-                local liftPx = math.floor(currentLift + 0.5)
-                local p = vis.Position
-                vis.Position = UDim2.new(p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset - liftPx)
-
-                lastVisualFrame = vis
-                lastAppliedLift = liftPx
-            end)
         else
             restoreVisualLift()
         end
     end
 
-    -- Loop Gerak Bebas & Speed Boost (menggeser koordinat Vector2/Table langsung menembus tembok 2D)
+    -- RenderStepped terkoneksi terakhir sehingga berjalan SETELAH PlayerViews / Pixel.Render menggambar posisi
+    trackConn(RunService.RenderStepped:Connect(function(dt)
+        if not state.PixelFlyEnabled then
+            if lastAppliedLift ~= 0 then
+                restoreVisualLift()
+            end
+            return
+        end
+
+        local vis = findLocalPlayer2DVisual()
+        if not vis then return end
+
+        if lastVisualFrame and lastVisualFrame ~= vis then
+            restoreVisualLift()
+        end
+
+        hoverPhase += dt * 4.5
+        local targetLift = state.HoverLiftPx + (math.sin(hoverPhase) * 3.5)
+        currentLift += (targetLift - currentLift) * math.min(1, dt * 14)
+
+        local liftPx = math.floor(currentLift + 0.5)
+        local p = vis.Position
+        vis.Position = UDim2.new(p.X.Scale, p.X.Offset, p.Y.Scale, p.Y.Offset - liftPx)
+
+        lastVisualFrame = vis
+        lastAppliedLift = liftPx
+    end))
+
+    -- Loop Gerak Bebas (Noclip) & Speed Boost pada koordinat 2D
     trackConn(RunService.Heartbeat:Connect(function(dt)
         if not state.PixelFlyEnabled and not state.SpeedBoostEnabled then return end
 
@@ -520,8 +608,7 @@ return function(ctx)
         if state.PixelFlyEnabled then
             speed = state.SpeedBoostEnabled and state.BoostFlySpeed or state.BaseFlySpeed
         elseif state.SpeedBoostEnabled then
-            -- Tambahan kecepatan ekstra saat berjalan biasa jika Speed Boost aktif tanpa Hover-Fly
-            speed = 240
+            speed = 260
         end
 
         if speed > 0 then
