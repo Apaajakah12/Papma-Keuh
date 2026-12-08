@@ -1,11 +1,13 @@
 --[[
     ==========================================================
-    PAPMA KEUH MODULE — PIXEL ZOMBIE SHOOTER (ID: 133429828096108)
+    PAPMA KEUH MODULE — PIXEL ZOMBIE SHOOTER
+    Place ID: 133429828096108 (Lobby) & 134888121143501 (Arena)
     Fitur:
-    1. Pixel Hover-Fly + Noclip : Karakter pixel melayang di atas &
+    1. Pixel Hover-Fly (Noclip) : Karakter pixel melayang &
                                   menembus seluruh tembok batasan
-    2. Ultra Rapid Fire         : Kecepatan tembak super cepat
-                                  mengabaikan cooldown normal
+    2. Speed Boost Terbang      : Gandakan kecepatan gerak melayang
+    3. Ultra Rapid Fire         : Serangan sangat cepat mengabaikan
+                                  cooldown tembak normal
     ==========================================================
 ]]
 
@@ -14,16 +16,17 @@ return function(ctx)
     local RunService = game:GetService("RunService")
     local Workspace = game:GetService("Workspace")
     local UserInputService = game:GetService("UserInputService")
-    local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
     local player = (ctx and ctx.Player) or Players.LocalPlayer
 
     local state = {
         PixelFlyEnabled = false,
-        FlySpeed = 48,
-        HoverHeight = 7,
+        SpeedBoostEnabled = false,
+        BaseFlySpeed = 48,
+        BoostFlySpeed = 95,
+        HoverHeight = 4.5,
         RapidFireEnabled = false,
-        BurstCount = 4, -- Jumlah peluru tambahan per tembakan
+        BurstCount = 4,
     }
 
     local connections = {}
@@ -39,6 +42,7 @@ return function(ctx)
     -- ======================================================
     -- 1. SISTEM PIXEL HOVER-FLY & NOCLIP TEMBOK BATASAN
     -- ======================================================
+    local baseFloorY = nil
     local targetHoverY = nil
     local disabledWalls = {}
 
@@ -61,9 +65,11 @@ return function(ctx)
 
         if enabled then
             if root then
-                targetHoverY = root.Position.Y + state.HoverHeight
+                baseFloorY = root.Position.Y
+                targetHoverY = baseFloorY + state.HoverHeight
             end
         else
+            baseFloorY = nil
             targetHoverY = nil
             restoreBoundaryWalls()
             if hum then
@@ -75,7 +81,7 @@ return function(ctx)
         end
     end
 
-    -- Loop Stepped: Nonaktifkan CanCollide karakter & tembok batasan di sekitar pemain
+    -- Nonaktifkan CanCollide karakter & tembok batasan di sekitar pemain
     trackConn(RunService.Stepped:Connect(function()
         if not state.PixelFlyEnabled then return end
 
@@ -90,8 +96,6 @@ return function(ctx)
 
         local root = char:FindFirstChild("HumanoidRootPart")
         if root then
-            -- Bebaskan tembok batasan tipis di sekitar posisi karakter (radius 18 studs)
-            -- tanpa mematikan lantai utama di bawah elevasi terbang
             local params = OverlapParams.new()
             params.FilterType = Enum.RaycastFilterType.Exclude
             params.FilterDescendantsInstances = { char }
@@ -116,7 +120,7 @@ return function(ctx)
         end
     end))
 
-    -- Loop Heartbeat: Gerakkan karakter pixel melayang halus pada bidang X-Z & Y
+    -- Gerakkan karakter pixel melayang halus pada bidang X-Z & Y
     trackConn(RunService.Heartbeat:Connect(function(dt)
         if not state.PixelFlyEnabled then return end
 
@@ -125,11 +129,14 @@ return function(ctx)
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not root or not hum then return end
 
-        if not targetHoverY then
-            targetHoverY = root.Position.Y + state.HoverHeight
+        if not baseFloorY or not targetHoverY then
+            baseFloorY = root.Position.Y
+            targetHoverY = baseFloorY + state.HoverHeight
         end
 
-        -- Kontrol ketinggian vertikal opsional (Space = naik, LeftControl = turun)
+        local activeSpeed = state.SpeedBoostEnabled and state.BoostFlySpeed or state.BaseFlySpeed
+
+        -- Kontrol ketinggian vertikal (Space = naik, LeftControl = turun) dengan batas aman kamera top-down
         local verticalInput = 0
         if not UserInputService:GetFocusedTextBox() then
             if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
@@ -141,14 +148,18 @@ return function(ctx)
         end
 
         if verticalInput ~= 0 then
-            targetHoverY += verticalInput * (state.FlySpeed * 0.65) * dt
+            targetHoverY = math.clamp(
+                targetHoverY + (verticalInput * (activeSpeed * 0.6) * dt),
+                baseFloorY + 1.5,
+                baseFloorY + 14
+            )
         end
 
         -- Arah gerak horizontal dari WASD maupun Analog Mobile (MoveDirection)
         local moveDir = hum.MoveDirection
         local horizMove = Vector3.new(moveDir.X, 0, moveDir.Z)
         if horizMove.Magnitude > 0.05 then
-            horizMove = horizMove.Unit * state.FlySpeed * dt
+            horizMove = horizMove.Unit * activeSpeed * dt
         else
             horizMove = Vector3.zero
         end
@@ -157,7 +168,6 @@ return function(ctx)
         local nextZ = root.Position.Z + horizMove.Z
         local nextY = root.Position.Y + ((targetHoverY - root.Position.Y) * math.min(1, dt * 14))
 
-        -- Netralkan gravitasi agar tidak jatuh & pertahankan rotasi asli sprite 2D
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
         root.CFrame = CFrame.new(nextX, nextY, nextZ) * root.CFrame.Rotation
@@ -209,7 +219,6 @@ return function(ctx)
                             local low = k:lower()
                             if COOLDOWN_KEYS[low] and type(v) == "number" then
                                 if low == "attackspeed" or low == "firerate" then
-                                    -- Jika variabel bertipe multiplier/RPM, naikkan drastis
                                     if v > 2 then
                                         pcall(function() obj[k] = 999 end)
                                     else
@@ -265,7 +274,6 @@ return function(ctx)
         end
     end
 
-    -- Hook RemoteEvent FireServer untuk menggandakan paket tembakan (Bypass Rate Limit Klien)
     if not sharedEnv._PK_PX_FireHooked then
         sharedEnv._PK_PX_FireHooked = true
         pcall(function()
@@ -309,7 +317,6 @@ return function(ctx)
         end)
     end
 
-    -- Loop Rapid Fire: Reset cooldown & aktivasi senjata berkecepatan tinggi
     local memScanTimer = 0
     trackConn(RunService.Heartbeat:Connect(function(dt)
         if not state.RapidFireEnabled then return end
@@ -332,42 +339,61 @@ return function(ctx)
     end))
 
     -- ======================================================
-    -- 3. ANTARMUKA MENU (COMPATIBLE DENGAN HUB CTX)
+    -- 3. ANTARMUKA MENU TAB (100% KOMPATIBEL DENGAN CTX)
     -- ======================================================
     if ctx and ctx.CreateTab then
         local page = ctx.CreateTab("Pixel Shooter", "👾", 10)
 
-        ctx.AddInfoBanner(
+        local _, statusBannerLbl = ctx.AddInfoBanner(
             page,
-            "Place ID 133429828096108 • Pixel Hover-Fly & Rapid Fire Siap.",
+            "Pixel Zombie Shooter • Hover-Fly & Ultra Rapid Fire Siap.",
             ctx.Theme.AccentDark,
             ctx.Theme.Accent
         )
 
+        local function refreshBanner()
+            if not statusBannerLbl then return end
+            local activeParts = {}
+            if state.PixelFlyEnabled then
+                table.insert(activeParts, state.SpeedBoostEnabled and "Hover-Fly (Cepat)" or "Hover-Fly")
+            end
+            if state.RapidFireEnabled then
+                table.insert(activeParts, "Ultra Rapid Fire")
+            end
+
+            if #activeParts > 0 then
+                statusBannerLbl.TextColor3 = ctx.Theme.Success
+                statusBannerLbl.Text = "Aktif: " .. table.concat(activeParts, " + ")
+            else
+                statusBannerLbl.TextColor3 = ctx.Theme.Accent
+                statusBannerLbl.Text = "Pixel Zombie Shooter • Semua fitur siap."
+            end
+        end
+
         ctx.AddSectionHeader(page, "Gerakan & Tembus Batasan")
 
-        ctx.AddToggle(page, "Pixel Hover-Fly (Noclip)", "Terbang melayang menembus tembok batasan (WASD/Analog + Space/Ctrl)", false, function(v)
+        ctx.AddToggle(page, "Pixel Hover-Fly (Noclip)", "Melayang menembus tembok batasan (WASD/Analog + Space/Ctrl)", false, function(v)
             setPixelFly(v)
+            refreshBanner()
         end)
 
-        if ctx.AddSlider then
-            ctx.AddSlider(page, "Kecepatan Terbang", 16, 150, state.FlySpeed, function(val)
-                state.FlySpeed = val
-            end)
-        end
+        ctx.AddToggle(page, "Speed Boost Terbang", "Tingkatkan kecepatan melayang menjadi 2x lebih cepat", false, function(v)
+            state.SpeedBoostEnabled = v
+            refreshBanner()
+        end)
 
         ctx.AddSectionHeader(page, "Senjata & Serangan")
 
-        ctx.AddToggle(page, "Ultra Rapid Fire", "Serangan sangat cepat mengabaikan cooldown normal", false, function(v)
+        ctx.AddToggle(page, "Ultra Rapid Fire", "Serangan sangat cepat mengabaikan cooldown tembak normal", false, function(v)
             state.RapidFireEnabled = v
             sharedEnv._PK_PX_RapidState = state
             if v then
                 patchedTables = setmetatable({}, { __mode = "k" })
                 patchWeaponMemory()
             end
+            refreshBanner()
         end)
     else
-        -- Jika dijalankan mandiri tanpa hub ctx, aktifkan langsung kedua fitur
         setPixelFly(true)
         state.RapidFireEnabled = true
         patchWeaponMemory()
