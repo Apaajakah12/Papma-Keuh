@@ -3,7 +3,7 @@
     PAPMA KEUH MODULE — WINGS FIGHT (PLACE ID: 88661816960259)
     Fitur:
     1. Auto Shoot    : 1-Target Auto-Lock + Auto Shoot otomatis
-                       (Support PC & Mobile tombol API, aman Esc)
+                       tanpa harus klik/tekan tombol tembak sendiri
     2. Airplanes ESP : Nama Player aktif (biru) & Bot (BOT) (oranye)
                        beserta jarak meter (m)
     ==========================================================
@@ -27,215 +27,25 @@ return function(ctx)
     local COLOR_PLAYER_BLUE = Color3.fromRGB(30, 175, 255)
     local COLOR_BOT_ORANGE  = Color3.fromRGB(255, 170, 35)
     local STUDS_TO_METERS   = 0.28
-
-    -- Pengaturan pulsa tembak terpisah untuk PC & Mobile agar responsif
-    local PC_FIRE_CD        = 0.14
-    local PC_TAP_DURATION   = 0.05
-    local MOB_FIRE_CD       = 0.32
-    local MOB_HOLD_DURATION = 0.25
+    local AUTO_FIRE_CD      = 0.14
+    local TAP_DURATION      = 0.045
 
     local lockedTarget = nil
     local lastAutoFireTime = 0
-    local isFireHeld = false
-    local activeMobileBtn = nil
-    local activeTouchCoords = nil
-    local capturedTouchObj = nil
+    local isMouseHeld = false
+    local isWindowFocused = true
 
-    -- State global agar hook __namecall hanya terpasang 1x (mencegah glitch tumpukan hook)
     local sharedEnv = (getgenv and getgenv()) or _G
     sharedEnv._PK_WF_State = state
     sharedEnv._PK_WF_LockedTarget = nil
     sharedEnv._PK_WF_LocalPlane = nil
 
-    -- Tangkap InputObject Touch asli secara pasif saat pemain menggerakkan analog
-    ctx.TrackConnection(UserInputService.InputBegan:Connect(function(input)
-        if input and input.UserInputType == Enum.UserInputType.Touch then
-            capturedTouchObj = input
-        end
-    end))
-
     -- ======================================================
-    -- DETEKSI TOMBOL "API" (MOBILE) & KONTROL AUTO-FIRE
+    -- KONTROL AUTO-TRIGGER (BERHENTI OTOMATIS SAAT PINDAH TAB / ESC)
     -- ======================================================
-    local cachedMobileBtn = nil
-    local lastBtnScanTime = 0
-
-    local FIRE_WORDS = {
-        ["api"] = true, ["fire"] = true, ["shoot"] = true,
-        ["tembak"] = true, ["attack"] = true, ["gun"] = true,
-    }
-
-    local EXCLUDED_WORDS = {
-        "touchcontrolframe", "thumbstick", "dynamicthumbstick",
-        "topbar", "papmakeuh", "roket", "rocket", "missile",
-        "muat", "reload", "fight", "battle", "bertarung",
-        "play", "start", "match", "hangar", "close", "exit",
-        "leave", "menu", "setting", "shop", "buy", "chat",
-        "map", "camera", "zoom", "jump", "brake", "throttle",
-        "steer", "pause", "respawn", "task", "skor", "score"
-    }
-
-    local function hasExcludedWord(str)
-        local low = str:lower()
-        for _, bad in ipairs(EXCLUDED_WORDS) do
-            if low:find(bad, 1, true) then
-                return true
-            end
-        end
-        return false
-    end
-
-    local function isGuiVisible(guiObj)
-        local cur = guiObj
-        while cur and cur ~= game do
-            if cur:IsA("GuiObject") and not cur.Visible then
-                return false
-            elseif cur:IsA("ScreenGui") and not cur.Enabled then
-                return false
-            end
-            cur = cur.Parent
-        end
-        return true
-    end
-
-    local function getGuiCombinedLabels(guiObj)
-        local list = { guiObj.Name:lower() }
-        if (guiObj:IsA("TextButton") or guiObj:IsA("TextLabel")) and type(guiObj.Text) == "string" then
-            table.insert(list, guiObj.Text:lower())
-        end
-        for _, child in ipairs(guiObj:GetChildren()) do
-            if (child:IsA("TextLabel") or child:IsA("TextButton")) and type(child.Text) == "string" then
-                table.insert(list, child.Text:lower())
-            end
-        end
-        local parent = guiObj.Parent
-        if parent and not parent:IsA("ScreenGui") and not parent:IsA("PlayerGui") then
-            table.insert(list, parent.Name:lower())
-            for _, sib in ipairs(parent:GetChildren()) do
-                if (sib:IsA("TextLabel") or sib:IsA("TextButton")) and type(sib.Text) == "string" then
-                    table.insert(list, sib.Text:lower())
-                end
-            end
-        end
-        return table.concat(list, " ")
-    end
-
-    local function findMobileFireButton()
-        if cachedMobileBtn and cachedMobileBtn.Parent and isGuiVisible(cachedMobileBtn) then
-            return cachedMobileBtn
-        end
-        cachedMobileBtn = nil
-
-        local now = os.clock()
-        if (now - lastBtnScanTime) < 1.2 then
-            return nil
-        end
-        lastBtnScanTime = now
-
-        local cam = Workspace.CurrentCamera
-        local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-        local bestBtn = nil
-        local bestScore = 0
-
-        local containers = {
-            player:FindFirstChildOfClass("PlayerGui"),
-            CoreGui:FindFirstChild("ContextActionGui"),
-        }
-
-        for _, root in ipairs(containers) do
-            if root then
-                for _, desc in ipairs(root:GetDescendants()) do
-                    if (desc:IsA("ImageButton") or desc:IsA("TextButton")) and isGuiVisible(desc) then
-                        local sz = desc.AbsoluteSize
-                        if sz.X >= 38 and sz.Y >= 38 and sz.X <= 220 and sz.Y <= 220 then
-                            local combined = getGuiCombinedLabels(desc)
-                            if not hasExcludedWord(combined) then
-                                local center = desc.AbsolutePosition + (sz * 0.5)
-                                if center.X >= vp.X * 0.78 and center.Y >= vp.Y * 0.62 then
-                                    local score = 25
-                                    for word in combined:gmatch("%a+") do
-                                        if FIRE_WORDS[word] then
-                                            score += 75
-                                        end
-                                    end
-                                    if center.X >= vp.X * 0.85 and center.Y >= vp.Y * 0.72 then
-                                        score += 30
-                                    end
-                                    if score > bestScore then
-                                        bestScore = score
-                                        bestBtn = desc
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-
-        if bestBtn and bestScore >= 50 then
-            cachedMobileBtn = bestBtn
-            return bestBtn
-        end
-        return nil
-    end
-
-    local function getGuiScreenCenter(guiObj)
-        local sg = guiObj:FindFirstAncestorOfClass("ScreenGui")
-        local inset = (sg and not sg.IgnoreGuiInset) and GuiService:GetGuiInset() or Vector2.zero
-        local cx = math.floor(guiObj.AbsolutePosition.X + (guiObj.AbsoluteSize.X * 0.5) + inset.X)
-        local cy = math.floor(guiObj.AbsolutePosition.Y + (guiObj.AbsoluteSize.Y * 0.5) + inset.Y)
-        return cx, cy
-    end
-
-    local function invokeSignal(signal, passTouchObj)
-        if type(getconnections) == "function" then
-            local ok, conns = pcall(getconnections, signal)
-            if ok and type(conns) == "table" then
-                for _, conn in ipairs(conns) do
-                    if passTouchObj and capturedTouchObj then
-                        pcall(function() conn:Fire(capturedTouchObj) end)
-                        if conn.Function then
-                            pcall(conn.Function, capturedTouchObj)
-                        end
-                    else
-                        pcall(function() conn:Fire() end)
-                        if conn.Function then
-                            pcall(conn.Function)
-                        end
-                    end
-                end
-            end
-        end
-        if type(firesignal) == "function" then
-            pcall(firesignal, signal)
-        end
-    end
-
     local function releaseFireInput()
-        if not isFireHeld then return end
-        isFireHeld = false
-
-        local btn = activeMobileBtn
-        local pos = activeTouchCoords
-        activeMobileBtn = nil
-        activeTouchCoords = nil
-
-        if btn and btn.Parent then
-            invokeSignal(btn.InputEnded, true)
-            invokeSignal(btn.MouseButton1Up, false)
-        end
-
-        if pos then
-            pcall(function()
-                local vim = game:GetService("VirtualInputManager")
-                vim:SendTouchEvent(4, Enum.UserInputState.End.Value, pos.X, pos.Y)
-            end)
-        end
-
-        if type(mouse1release) == "function" then
-            pcall(mouse1release)
-        end
+        if not isMouseHeld then return end
+        isMouseHeld = false
         local cam = Workspace.CurrentCamera
         local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
         pcall(function()
@@ -244,86 +54,60 @@ return function(ctx)
         end)
     end
 
+    ctx.TrackConnection(UserInputService.WindowFocused:Connect(function()
+        isWindowFocused = true
+    end))
+
+    ctx.TrackConnection(UserInputService.WindowFocusReleased:Connect(function()
+        isWindowFocused = false
+        lockedTarget = nil
+        sharedEnv._PK_WF_LockedTarget = nil
+        releaseFireInput()
+    end))
+
     local function triggerAutoFirePulse()
-        -- Jangan menembak saat menu Esc terbuka atau sedang mengetik chat (fix bug Esc tertutup sendiri)
-        if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then
+        -- Hentikan total saat jendela Roblox tidak fokus (misal pindah ke tab Google) atau menu Esc terbuka
+        if not isWindowFocused or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then
             releaseFireInput()
             return
         end
 
-        local mobileBtn = findMobileFireButton()
-        local isMobileMode = UserInputService.TouchEnabled or (mobileBtn ~= nil)
-        local cd = isMobileMode and MOB_FIRE_CD or PC_FIRE_CD
-        local holdTime = isMobileMode and MOB_HOLD_DURATION or PC_TAP_DURATION
-
         local now = os.clock()
-        if (now - lastAutoFireTime) < cd or isFireHeld then
+        if (now - lastAutoFireTime) < AUTO_FIRE_CD or isMouseHeld then
             return
         end
         lastAutoFireTime = now
-        isFireHeld = true
+        isMouseHeld = true
 
-        if isMobileMode then
-            local tx, ty
-            if mobileBtn then
-                tx, ty = getGuiScreenCenter(mobileBtn)
-                activeMobileBtn = mobileBtn
-                invokeSignal(mobileBtn.InputBegan, true)
-                invokeSignal(mobileBtn.MouseButton1Down, false)
-                invokeSignal(mobileBtn.Activated, false)
-            else
-                local cam = Workspace.CurrentCamera
-                local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-                tx = math.floor(vp.X * 0.91)
-                ty = math.floor(vp.Y * 0.85)
-            end
+        local cam = Workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+        local cx = math.floor(vp.X * 0.5)
+        local cy = math.floor(vp.Y * 0.5)
 
-            activeTouchCoords = Vector2.new(tx, ty)
-            -- Gunakan fingerId 4 agar tidak mengganggu analog kiri (fingerId 0)
-            pcall(function()
-                local vim = game:GetService("VirtualInputManager")
-                vim:SendTouchEvent(4, Enum.UserInputState.Begin.Value, tx, ty)
-            end)
-        else
-            -- Klik tepat di tengah layar (crosshair), BUKAN (0,0) agar tidak mengenai ikon menu Roblox
-            local cam = Workspace.CurrentCamera
-            local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-            local cx = math.floor(vp.X * 0.5)
-            local cy = math.floor(vp.Y * 0.5)
+        -- Klik virtual di tengah viewport Roblox (tidak memakai mouse1press OS agar tidak bocor ke tab Google)
+        pcall(function()
+            local vim = game:GetService("VirtualInputManager")
+            vim:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
+        end)
 
-            if type(mouse1press) == "function" then
-                pcall(mouse1press)
-            end
-            pcall(function()
-                local vim = game:GetService("VirtualInputManager")
-                vim:SendMouseButtonEvent(cx, cy, 0, true, game, 0)
-            end)
-        end
-
-        local char = player.Character
-        local tool = char and char:FindFirstChildOfClass("Tool")
-        if tool then
-            pcall(function() tool:Activate() end)
-        end
-
-        task.delay(holdTime, releaseFireInput)
+        task.delay(TAP_DURATION, releaseFireInput)
     end
 
     -- ======================================================
-    -- ANTARMUKA TAB MENU
+    -- ANTARMUKA TAB MENU (HANYA 2 FITUR UTAMA)
     -- ======================================================
     local page = ctx.CreateTab("Wings Fight", "✈️", 10)
 
     local _, statusBannerLbl = ctx.AddInfoBanner(
         page,
-        "Wings Fight • 1-Target Auto-Lock & Auto Shoot (PC & HP) Siap.",
+        "Wings Fight • 1-Target Auto-Lock & Auto Shoot Siap.",
         ctx.Theme.AccentDark,
         ctx.Theme.Accent
     )
 
     ctx.AddSectionHeader(page, "Wings Fight")
 
-    ctx.AddToggle(page, "Auto Shoot", "1-Target Auto-Lock & menembak otomatis (PC & Mobile API)", false, function(v)
+    ctx.AddToggle(page, "Auto Shoot", "1-Target Auto-Lock & menembak otomatis tanpa klik manual", false, function(v)
         state.AutoShootEnabled = v
         sharedEnv._PK_WF_State = state
         if not v then
@@ -342,7 +126,7 @@ return function(ctx)
     end)
 
     -- ======================================================
-    -- PEMETAAN PESAWAT LOKAL & TARGET (DENGAN CACHE ANTI-GLITCH)
+    -- PEMETAAN PESAWAT LOKAL & TARGET
     -- ======================================================
     local AIRCRAFT_PART_HINTS = {
         "fuselage", "propeller", "wing", "leftwing", "rightwing",
@@ -599,7 +383,7 @@ return function(ctx)
 
     local function collectAirplanes()
         local now = os.clock()
-        if (now - lastScanTime) < 0.16 and (cachedLocalPlane or #cachedPlanes > 0) then
+        if (now - lastScanTime) < 0.15 and (cachedLocalPlane or #cachedPlanes > 0) then
             return cachedPlanes, cachedLocalPlane
         end
         lastScanTime = now
@@ -616,7 +400,6 @@ return function(ctx)
 
         local cam = Workspace.CurrentCamera
         local camPos = cam and cam.CFrame.Position or nil
-        local camLook = cam and cam.CFrame.LookVector or nil
         local charRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
         local localPlane = resolveLocalAircraft()
 
@@ -644,14 +427,6 @@ return function(ctx)
             if not ownerPlr and camPos and (root.Position - camPos).Magnitude < 45 then
                 localPlane = model
                 return
-            end
-            -- Dukungan kamera 3rd-person HP jika pesawat berada tepat di depan kamera (45-95 studs)
-            if not ownerPlr and not localPlane and camPos and camLook then
-                local toM = root.Position - camPos
-                if toM.Magnitude < 95 and toM.Unit:Dot(camLook) > 0.72 and hasAircraftStructure(model) then
-                    localPlane = model
-                    return
-                end
             end
 
             if not ownerPlr and not hasAircraftStructure(model) then
@@ -836,8 +611,8 @@ return function(ctx)
     -- ======================================================
     -- 1-TARGET AUTO-LOCK & RAYCAST AIM REDIRECT (ANTI-GLITCH)
     -- ======================================================
-    if not sharedEnv._PK_WF_RayHooked then
-        sharedEnv._PK_WF_RayHooked = true
+    if not sharedEnv._PK_WF_RayHookInstalled then
+        sharedEnv._PK_WF_RayHookInstalled = true
         pcall(function()
             if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
                 local oldNamecall
@@ -845,22 +620,27 @@ return function(ctx)
                     local method = getnamecallmethod()
                     local st = sharedEnv._PK_WF_State
                     local target = sharedEnv._PK_WF_LockedTarget
+                    local myPlane = sharedEnv._PK_WF_LocalPlane
 
                     if not checkcaller() and st and st.AutoShootEnabled and self == Workspace and method == "Raycast" then
                         if target and target.Model and target.Model.Parent then
                             local origin, direction, rayParams = ...
-                            if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" and direction.Magnitude >= 50 then
+                            -- Hanya proses raycast peluru jarak jauh (>= 150 studs), bukan raycast fisika/ketinggian pesawat
+                            if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" and direction.Magnitude >= 150 then
                                 local cam = Workspace.CurrentCamera
-                                local rayUnit = direction.Unit
-                                -- Abaikan raycast ketinggian lurus ke bawah & raycast kamera ke belakang agar tidak glitch
-                                local isGroundRay = (rayUnit.Y < -0.92) and (not cam or cam.CFrame.LookVector.Y > -0.75)
-                                local isBackwardCamRay = (cam ~= nil) and (rayUnit:Dot(cam.CFrame.LookVector) < -0.25)
+                                local myRoot = myPlane and getModelMainPart(myPlane)
+                                local refPos = (myRoot and myRoot.Position) or (cam and cam.CFrame.Position)
 
-                                if not isGroundRay and not isBackwardCamRay then
+                                local isNearMyPlane = (refPos ~= nil) and ((origin - refPos).Magnitude <= 85)
+                                local rayDirUnit = direction.Unit
+                                local isForwardRay = (cam ~= nil) and (rayDirUnit:Dot(cam.CFrame.LookVector) >= 0.40)
+
+                                if isNearMyPlane and isForwardRay then
                                     local aimPart = (target.CritPart and target.CritPart.Parent) and target.CritPart or target.Root
                                     if aimPart and aimPart.Parent then
                                         local toTarget = aimPart.Position - origin
-                                        if toTarget.Magnitude > 1 then
+                                        -- Cegah pembelokan raycast menyamping ekstrem yang memunculkan garis putih melintang di tengah layar
+                                        if toTarget.Magnitude > 1 and (not cam or toTarget.Unit:Dot(cam.CFrame.LookVector) >= 0.70) then
                                             local redirectedDir = toTarget.Unit * math.max(direction.Magnitude, toTarget.Magnitude + 30)
                                             return oldNamecall(self, origin, redirectedDir, rayParams)
                                         end
@@ -875,11 +655,19 @@ return function(ctx)
         end)
     end
 
+    local function isTargetInForwardCone(targetPos, cam)
+        local screenPos, onScreen = cam:WorldToViewportPoint(targetPos)
+        if not onScreen or screenPos.Z <= 0 then
+            return false
+        end
+        local toTargetUnit = (targetPos - cam.CFrame.Position).Unit
+        return toTargetUnit:Dot(cam.CFrame.LookVector) >= 0.72
+    end
+
     local function selectSingleLockTarget(planes, localPlane, cam)
         if lockedTarget and lockedTarget.Model and lockedTarget.Model.Parent and lockedTarget.Root and lockedTarget.Root.Parent then
-            if lockedTarget.Model ~= localPlane and not lockedTarget.SameTeam then
-                local _, onScreen = cam:WorldToViewportPoint(lockedTarget.Root.Position)
-                if onScreen then
+            if lockedTarget.Model ~= localPlane and not lockedTarget.SameTeam and isPlaneAlive(lockedTarget.Model, lockedTarget.Owner) then
+                if isTargetInForwardCone(lockedTarget.Root.Position, cam) then
                     return lockedTarget
                 end
             end
@@ -892,8 +680,7 @@ return function(ctx)
 
         for _, unit in ipairs(planes) do
             if not unit.SameTeam and unit.Model ~= localPlane and unit.Root and unit.Root.Parent then
-                local screenPos, isVisible = cam:WorldToViewportPoint(unit.Root.Position)
-                if isVisible and screenPos.Z > 0 then
+                if isTargetInForwardCone(unit.Root.Position, cam) then
                     local d = (unit.Root.Position - originPos).Magnitude
                     if d < bestDist then
                         bestDist = d
@@ -927,7 +714,7 @@ return function(ctx)
             return
         end
 
-        if GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then
+        if not isWindowFocused or GuiService.MenuIsOpen or UserInputService:GetFocusedTextBox() then
             releaseFireInput()
             return
         end
@@ -956,7 +743,7 @@ return function(ctx)
             releaseFireInput()
             if statusBannerLbl then
                 statusBannerLbl.TextColor3 = ctx.Theme.Warning
-                statusBannerLbl.Text = "Auto-Lock aktif • Mencari target musuh di layar..."
+                statusBannerLbl.Text = "Auto-Lock aktif • Mencari target musuh di depan..."
             end
             return
         end
