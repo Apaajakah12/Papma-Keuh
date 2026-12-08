@@ -143,6 +143,7 @@ local GAME_CATALOG = {
     },
      {
         Name = "Pixel Zombie Shooter",
+        Aliases = { "133429828096108", "134888121143501" },
         File = "games/PixelZombieShooter.lua",
     },
     {
