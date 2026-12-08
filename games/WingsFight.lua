@@ -3,7 +3,7 @@
     PAPMA KEUH MODULE — WINGS FIGHT (PLACE ID: 88661816960259)
     Fitur:
     1. Auto Shoot    : 1-Target Auto-Lock + Auto Shoot otomatis
-                       (mendukung kontrol Mobile & PC)
+                       tanpa harus klik/tekan tombol tembak sendiri
     2. Airplanes ESP : Nama Player aktif (biru) & Bot (BOT) (oranye)
                        beserta jarak meter (m)
     ==========================================================
@@ -13,7 +13,6 @@ return function(ctx)
     local Players = game:GetService("Players")
     local RunService = game:GetService("RunService")
     local Workspace = game:GetService("Workspace")
-    local UserInputService = game:GetService("UserInputService")
     local CoreGui = game:GetService("CoreGui")
 
     local player = ctx.Player or Players.LocalPlayer
@@ -26,99 +25,17 @@ return function(ctx)
     local COLOR_PLAYER_BLUE = Color3.fromRGB(30, 175, 255)
     local COLOR_BOT_ORANGE  = Color3.fromRGB(255, 170, 35)
     local STUDS_TO_METERS   = 0.28
-    local AUTO_FIRE_CD      = 0.16
-    local PULSE_DURATION    = 0.05
+    local AUTO_FIRE_CD      = 0.14
+    local TAP_DURATION      = 0.045
 
     local lockedTarget = nil
     local lastAutoFireTime = 0
     local isMouseHeld = false
-    local activeMobileButton = nil
-    local mobileBtnDown = false
 
     -- ======================================================
-    -- DETEKSI PLATFORM & TOMBOL TEMBAK MOBILE
+    -- KONTROL AUTO-TRIGGER TANPA KLIK MANUAL
     -- ======================================================
-    local function isTouchDevice()
-        local ok, touch = pcall(function()
-            return UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-        end)
-        if ok and touch then
-            return true
-        end
-        return UserInputService.TouchEnabled
-    end
-
-    local MOBILE_FIRE_HINTS = {
-        "fire", "shoot", "attack", "weapon", "gun", "cannon", "missile", "rocket", "lmb"
-    }
-
-    local MOBILE_IGNORE_HINTS = {
-        "close", "exit", "leave", "menu", "setting", "shop", "buy", "chat",
-        "map", "camera", "zoom", "jump", "brake", "throttle", "steer", "pause", "respawn"
-    }
-
-    local function findMobileFireButton()
-        local pg = player:FindFirstChildOfClass("PlayerGui")
-        if not pg then return nil end
-
-        local bestBtn = nil
-        local bestScore = 0
-
-        for _, desc in ipairs(pg:GetDescendants()) do
-            if desc:IsA("ImageButton") or desc:IsA("TextButton") then
-                if desc.Visible and desc.Active and desc.AbsoluteSize.X > 16 and desc.AbsoluteSize.Y > 16 then
-                    local nameLow = desc.Name:lower()
-                    local textLow = (desc:IsA("TextButton") and desc.Text:lower()) or ""
-                    local combined = nameLow .. " " .. textLow
-
-                    local blocked = false
-                    for _, bad in ipairs(MOBILE_IGNORE_HINTS) do
-                        if combined:find(bad, 1, true) then
-                            blocked = true
-                            break
-                        end
-                    end
-
-                    if not blocked then
-                        local score = 0
-                        for _, hint in ipairs(MOBILE_FIRE_HINTS) do
-                            if combined:find(hint, 1, true) then
-                                score += 10
-                            end
-                        end
-                        -- Tombol aksi mobile umumnya berada di sisi kanan bawah layar
-                        local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-                        local center = desc.AbsolutePosition + (desc.AbsoluteSize * 0.5)
-                        if center.X > vp.X * 0.55 and center.Y > vp.Y * 0.35 then
-                            score += 4
-                        end
-
-                        if score > bestScore then
-                            bestScore = score
-                            bestBtn = desc
-                        end
-                    end
-                end
-            end
-        end
-
-        return bestBtn
-    end
-
-    -- ======================================================
-    -- KONTROL AUTO-FIRE (MOBILE & PC)
-    -- ======================================================
-    local function releaseMobileButton()
-        if activeMobileButton and mobileBtnDown then
-            pcall(function()
-                activeMobileButton:Fire("MouseButton1Up", activeMobileButton.AbsolutePosition.X, activeMobileButton.AbsolutePosition.Y)
-            end)
-        end
-        mobileBtnDown = false
-        activeMobileButton = nil
-    end
-
-    local function releaseMouseFire()
+    local function releaseFireInput()
         if not isMouseHeld then return end
         isMouseHeld = false
         if type(mouse1release) == "function" then
@@ -130,53 +47,14 @@ return function(ctx)
         end)
     end
 
-    local function releaseAllFireTriggers()
-        releaseMobileButton()
-        releaseMouseFire()
-    end
-
     local function triggerAutoFirePulse()
         local now = os.clock()
-        if (now - lastAutoFireTime) < AUTO_FIRE_CD then
+        if (now - lastAutoFireTime) < AUTO_FIRE_CD or isMouseHeld then
             return
         end
         lastAutoFireTime = now
-
-        if isTouchDevice() then
-            local btn = findMobileFireButton()
-            if btn then
-                releaseMobileButton()
-                activeMobileButton = btn
-                mobileBtnDown = true
-                pcall(function()
-                    btn:Fire("MouseButton1Down", btn.AbsolutePosition.X + btn.AbsoluteSize.X * 0.5, btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5)
-                end)
-                pcall(function()
-                    btn:Activate()
-                end)
-                task.delay(PULSE_DURATION, releaseMobileButton)
-                return
-            end
-
-            -- Fallback sentuhan layar bila tombol HUD khusus tidak terdeteksi
-            pcall(function()
-                local vim = game:GetService("VirtualInputManager")
-                local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-                local tx = math.floor(vp.X * 0.82)
-                local ty = math.floor(vp.Y * 0.72)
-                vim:SendTouchEvent(1, Enum.UserInputState.Begin.Value, tx, ty)
-                task.delay(PULSE_DURATION, function()
-                    pcall(function()
-                        vim:SendTouchEvent(1, Enum.UserInputState.End.Value, tx, ty)
-                    end)
-                end)
-            end)
-            return
-        end
-
-        -- Mode PC / Mouse
-        if isMouseHeld then return end
         isMouseHeld = true
+
         if type(mouse1press) == "function" then
             pcall(mouse1press)
         end
@@ -184,7 +62,8 @@ return function(ctx)
             local vim = game:GetService("VirtualInputManager")
             vim:SendMouseButtonEvent(0, 0, 0, true, game, 0)
         end)
-        task.delay(PULSE_DURATION, releaseMouseFire)
+
+        task.delay(TAP_DURATION, releaseFireInput)
     end
 
     -- ======================================================
@@ -194,18 +73,18 @@ return function(ctx)
 
     local _, statusBannerLbl = ctx.AddInfoBanner(
         page,
-        "Wings Fight • 1-Target Auto-Lock & Auto Shoot (Mobile & PC) Siap.",
+        "Wings Fight • 1-Target Auto-Lock & Auto Shoot Siap.",
         ctx.Theme.AccentDark,
         ctx.Theme.Accent
     )
 
     ctx.AddSectionHeader(page, "Wings Fight")
 
-    ctx.AddToggle(page, "Auto Shoot", "1-Target Auto-Lock & menembak otomatis (Mobile & PC)", false, function(v)
+    ctx.AddToggle(page, "Auto Shoot", "1-Target Auto-Lock & menembak otomatis tanpa klik manual", false, function(v)
         state.AutoShootEnabled = v
         if not v then
             lockedTarget = nil
-            releaseAllFireTriggers()
+            releaseFireInput()
             if statusBannerLbl then
                 statusBannerLbl.TextColor3 = ctx.Theme.Accent
                 statusBannerLbl.Text = "Auto Shoot: Nonaktif • Airplanes ESP berjalan."
@@ -767,7 +646,7 @@ return function(ctx)
         end
 
         if not localPlane then
-            releaseAllFireTriggers()
+            releaseFireInput()
             if statusBannerLbl then
                 statusBannerLbl.TextColor3 = ctx.Theme.TextMuted
                 statusBannerLbl.Text = "Menunggu pesawat masuk ke arena..."
@@ -783,7 +662,7 @@ return function(ctx)
         local target = selectSingleLockTarget(planes, localPlane, cam)
         if not target then
             lockedTarget = nil
-            releaseAllFireTriggers()
+            releaseFireInput()
             if statusBannerLbl then
                 statusBannerLbl.TextColor3 = ctx.Theme.Warning
                 statusBannerLbl.Text = "Auto-Lock aktif • Mencari target musuh di layar..."
@@ -799,10 +678,9 @@ return function(ctx)
         if statusBannerLbl then
             statusBannerLbl.TextColor3 = ctx.Theme.Success
             statusBannerLbl.Text = string.format(
-                "LOCKED: %s (%d m) • Auto Shoot %s",
+                "LOCKED: %s (%d m) • Auto Shoot Aktif",
                 target.DisplayName,
-                meters,
-                isTouchDevice() and "Mobile" or "PC"
+                meters
             )
         end
 
@@ -813,7 +691,7 @@ return function(ctx)
         state.AutoShootEnabled = false
         state.EspEnabled = false
         lockedTarget = nil
-        releaseAllFireTriggers()
+        releaseFireInput()
         for key in pairs(espCache) do
             removeEspItem(key)
         end
