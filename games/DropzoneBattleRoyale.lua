@@ -1,11 +1,20 @@
+Bagian pengaturan **Ukuran Radius FOV** pada tab **`Aim Combat`** telah diperbarui menggunakan komponen *slider* interaktif dengan bar pengisi berwarna *cyan* dan tombol geser bulat putih sesuai tampilan referensi. Saat digeser menggunakan mouse maupun sentuhan layar (*touch*), ukuran lingkaran FOV di tengah layar akan langsung membesar atau mengecil secara *real-time* dari **`30 px`** hingga **`420 px`**.
+
+---
+
+### Kode Lengkap `games/DropzoneBattleRoyale.lua` (Dengan Slider Radius FOV)
+
+Ganti seluruh isi file **`games/DropzoneBattleRoyale.lua`** di repositori GitHub Anda dengan kode berikut:
+
+```lua
 --[[
     ==========================================================
     PAPMA KEUH MODULE — DROPZONE BATTLE ROYALE (KOBALT)
     Place ID: 97410220632721 (Lobby) & 116409709288055 (Arena)
     Universe: 10769850944
     Fitur:
-    - Tab [Aim Combat] : Smooth Aimbot / Aim Assist, FOV Circle
-                         Kustom (Radius & Warna), Target Part,
+    - Tab [Aim Combat] : Smooth Aimbot / Aim Assist, Interactive
+                         Slider Radius FOV, Warna FOV, Target Part,
                          Filter (Player/Bot/Tim/Wall/SpawnShield),
                          Prediksi Gerak, No Recoil & Triggerbot
     - Tab [ESP & Radar]: ESP Bot AI, ESP Pemain Asli, Chams Glow,
@@ -94,8 +103,137 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- HELPER UI KOMPATIBEL DENGAN SEMUA VERSI HUB
+    -- HELPER UI: INTERACTIVE SLIDER & STEP CONTROL
     -- ======================================================
+    local function addCustomSlider(page, title, minVal, maxVal, defaultVal, suffix, onChange)
+        local card = Instance.new("Frame")
+        card.Name = "PK_SliderCard"
+        card.Size = UDim2.new(1, 0, 0, 56)
+        card.BackgroundColor3 = (ctx and ctx.Theme and ctx.Theme.Card) or Color3.fromRGB(16, 20, 28)
+        card.BorderSizePixel = 0
+        card.Parent = page
+
+        local cardCorner = Instance.new("UICorner")
+        cardCorner.CornerRadius = UDim.new(0, 8)
+        cardCorner.Parent = card
+
+        local cardStroke = Instance.new("UIStroke")
+        cardStroke.Color = Color3.fromRGB(32, 40, 54)
+        cardStroke.Thickness = 1
+        cardStroke.Parent = card
+
+        local titleLbl = Instance.new("TextLabel")
+        titleLbl.Size = UDim2.new(0.7, -14, 0, 20)
+        titleLbl.Position = UDim2.new(0, 14, 0, 8)
+        titleLbl.BackgroundTransparency = 1
+        titleLbl.Font = Enum.Font.GothamBold
+        titleLbl.TextSize = 13
+        titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+        titleLbl.TextColor3 = (ctx and ctx.Theme and ctx.Theme.Text) or Color3.fromRGB(242, 245, 252)
+        titleLbl.Text = title
+        titleLbl.Parent = card
+
+        local valLbl = Instance.new("TextLabel")
+        valLbl.Size = UDim2.new(0.3, -14, 0, 20)
+        valLbl.Position = UDim2.new(0.7, 0, 0, 8)
+        valLbl.BackgroundTransparency = 1
+        valLbl.Font = Enum.Font.GothamBold
+        valLbl.TextSize = 12
+        valLbl.TextXAlignment = Enum.TextXAlignment.Right
+        valLbl.TextColor3 = Color3.fromRGB(0, 212, 255)
+        valLbl.Text = tostring(defaultVal) .. (suffix or "")
+        valLbl.Parent = card
+
+        -- Area sentuh/klik penuh di sekitar track agar mudah digeser di PC maupun HP
+        local hitArea = Instance.new("TextButton")
+        hitArea.Name = "SliderHitArea"
+        hitArea.Size = UDim2.new(1, -28, 0, 22)
+        hitArea.Position = UDim2.new(0, 14, 0, 30)
+        hitArea.BackgroundTransparency = 1
+        hitArea.Text = ""
+        hitArea.AutoButtonColor = false
+        hitArea.Parent = card
+
+        -- Track latar belakang gelap
+        local track = Instance.new("Frame")
+        track.Name = "Track"
+        track.Size = UDim2.new(1, 0, 0, 6)
+        track.Position = UDim2.new(0, 0, 0.5, -3)
+        track.BackgroundColor3 = Color3.fromRGB(26, 35, 48)
+        track.BorderSizePixel = 0
+        track.Parent = hitArea
+
+        local trackCorner = Instance.new("UICorner")
+        trackCorner.CornerRadius = UDim.new(1, 0)
+        trackCorner.Parent = track
+
+        local initAlpha = math.clamp((defaultVal - minVal) / math.max(1, maxVal - minVal), 0, 1)
+
+        -- Bar pengisi cyan terang
+        local fill = Instance.new("Frame")
+        fill.Name = "Fill"
+        fill.Size = UDim2.new(initAlpha, 0, 1, 0)
+        fill.BackgroundColor3 = Color3.fromRGB(0, 212, 255)
+        fill.BorderSizePixel = 0
+        fill.Parent = track
+
+        local fillCorner = Instance.new("UICorner")
+        fillCorner.CornerRadius = UDim.new(1, 0)
+        fillCorner.Parent = fill
+
+        -- Tombol geser bulat putih
+        local knob = Instance.new("Frame")
+        knob.Name = "Knob"
+        knob.Size = UDim2.fromOffset(15, 15)
+        knob.AnchorPoint = Vector2.new(0.5, 0.5)
+        knob.Position = UDim2.new(initAlpha, 0, 0.5, 0)
+        knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        knob.BorderSizePixel = 0
+        knob.ZIndex = track.ZIndex + 2
+        knob.Parent = track
+
+        local knobCorner = Instance.new("UICorner")
+        knobCorner.CornerRadius = UDim.new(1, 0)
+        knobCorner.Parent = knob
+
+        local dragging = false
+
+        local function setFromScreenX(screenX)
+            local trackLeft = track.AbsolutePosition.X
+            local trackWidth = math.max(1, track.AbsoluteSize.X)
+            local alpha = math.clamp((screenX - trackLeft) / trackWidth, 0, 1)
+            local newVal = math.floor(minVal + ((maxVal - minVal) * alpha) + 0.5)
+            local snappedAlpha = (newVal - minVal) / math.max(1, maxVal - minVal)
+
+            fill.Size = UDim2.new(snappedAlpha, 0, 1, 0)
+            knob.Position = UDim2.new(snappedAlpha, 0, 0.5, 0)
+            valLbl.Text = tostring(newVal) .. (suffix or "")
+
+            if onChange then
+                onChange(newVal)
+            end
+        end
+
+        hitArea.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                setFromScreenX(input.Position.X)
+            end
+        end)
+
+        trackConn(UserInputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                setFromScreenX(input.Position.X)
+            end
+        end))
+
+        trackConn(UserInputService.InputEnded:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+                dragging = false
+            end
+        end))
+    end
+
     local function addStepControl(page, title, desc, getDisplayText, onStep)
         if ctx and type(ctx.AddButton) == "function" then
             ctx.AddButton(page, title, desc, function()
@@ -186,7 +324,6 @@ return function(ctx)
         end
         if not playerGui then return end
 
-        -- Cek PlayerGui.Nametags (rekan satu skuad memiliki nametag persisten)
         local nametags = playerGui:FindFirstChild("Nametags")
         if nametags then
             for _, tagObj in ipairs(nametags:GetChildren()) do
@@ -240,7 +377,6 @@ return function(ctx)
 
     local function resolveTargetPart(model, modeIdx)
         if modeIdx == 4 then
-            -- Dinamis: pilih bagian tubuh berdasarkan siklus waktu halus agar rasio headshot alami
             local cycle = math.floor(os.clock() * 1.5) % 3
             modeIdx = (cycle == 0) and 1 or 2
         end
@@ -265,7 +401,7 @@ return function(ctx)
         return model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
     end
 
-    local trackedEntities = {} -- list of { Model, Humanoid, Root, IsBot, IsTeammate, DisplayName }
+    local trackedEntities = {}
     local lastEntityScan = 0
 
     local function scanLiveEntities()
@@ -341,7 +477,6 @@ return function(ctx)
             if hitInst:IsDescendantOf(targetModel) then
                 return true
             end
-            -- Tembus kaca & objek non-solid
             if CollectionService:HasTag(hitInst, "Glass") or not hitInst.CanCollide or hitInst.Transparency >= 0.75 then
                 return true
             end
@@ -502,8 +637,8 @@ return function(ctx)
     -- ======================================================
     -- 5. SYSTEM ESP (BOT AI, PEMAIN ASLI, CHAMS & LOOT)
     -- ======================================================
-    local espObjects = {}  -- [Model] = { Box, HealthBg, HealthBar, NameTag, Tracer, Highlight }
-    local lootObjects = {} -- [Instance] = { Label, Highlight }
+    local espObjects = {}
+    local lootObjects = {}
 
     local function removeEntityEsp(model)
         local data = espObjects[model]
@@ -680,7 +815,6 @@ return function(ctx)
         local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
         local myPos = myRoot and myRoot.Position or cam.CFrame.Position
 
-        -- Bersihkan ESP dari model yang sudah tereliminasi / hilang
         local activeModels = {}
         for _, ent in ipairs(trackedEntities) do
             activeModels[ent.Model] = true
@@ -691,7 +825,6 @@ return function(ctx)
             end
         end
 
-        -- Variabel kandidat target Aimbot terbaik
         local bestTargetPart = nil
         local bestTargetModel = nil
         local bestScreenDist = state.FovRadius
@@ -862,7 +995,6 @@ return function(ctx)
             local curLook = cam.CFrame.LookVector
             if lastCamLook and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and not (state.AimEnabled and bestTargetPart and isAimInputActive()) then
                 local pitchDelta = curLook.Y - lastCamLook.Y
-                -- Tahan lonjakan vertikal kecil akibat recoil tembakan tanpa mengganggu gerakan mouse besar
                 if pitchDelta > 0.0015 and pitchDelta < 0.065 then
                     local correctedLook = Vector3.new(curLook.X, lastCamLook.Y + (pitchDelta * 0.15), curLook.Z).Unit
                     cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + correctedLook)
@@ -873,7 +1005,7 @@ return function(ctx)
             lastCamLook = nil
         end
 
-        -- E. TRIGGERBOT (TEMBAK OTOMATIS SAAT CROSSHAIR MENGENAI TARGET)
+        -- E. TRIGGERBOT
         if state.TriggerbotEnabled and (os.clock() - lastTriggerTime) >= state.TriggerDelay then
             local centerRay = cam:ViewportPointToRay(screenCenter.X, screenCenter.Y)
             local trigParams = RaycastParams.new()
@@ -991,12 +1123,9 @@ return function(ctx)
             state.FovVisible = v
         end)
 
-        addStepControl(aimPage, "Ukuran Radius FOV", "Atur lebar lingkaran area kunci target (piksel)", function()
-            return tostring(state.FovRadius) .. " px"
-        end, function(dir)
-            state.FovRadius += (dir * 25)
-            if state.FovRadius > 400 then state.FovRadius = 40 end
-            if state.FovRadius < 40 then state.FovRadius = 400 end
+        -- SLIDER INTERAKTIF UKURAN RADIUS FOV
+        addCustomSlider(aimPage, "Ukuran Radius FOV", 30, 420, state.FovRadius, " px", function(val)
+            state.FovRadius = val
         end)
 
         addStepControl(aimPage, "Warna Lingkaran FOV", "Ganti warna lingkaran bidik", function()
@@ -1137,3 +1266,5 @@ return function(ctx)
         end)
     end
 end
+
+```
