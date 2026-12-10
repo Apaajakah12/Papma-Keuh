@@ -1,767 +1,460 @@
 --[[
     ==========================================================
-    PAPMA KEUH — DROPZONE BATTLE ROYALE (KOBALT)
-    Place ID: 97410220632721 (Lobby) & 116409709288055 (Arena)
-    Universe: 10769850944
-    Fitur:
-    - Tab [Aim Combat] : Aimbot / Aim Assist, Slider Radius FOV
-                         Interaktif, Warna FOV, Target Part,
-                         Filter (Player/Bot/Tim/Wall/SpawnShield),
-                         Prediksi Gerak, No Recoil & Triggerbot
-    - Tab [ESP & Radar]: ESP Bot AI, ESP Pemain Asli, Chams Glow,
-                         Box 2D, Bar HP, Jarak, & ESP Loot/Crate
+    MODUL GAME: DROPZONE BATTLE ROYALE (KOBALT)
+    File      : games/DropzoneBattleRoyale.lua
+    Fitur     :
+      1. Combat : Smooth Aimbot (FOV + Wall Check), No Recoil
+      2. ESP    : Jarak Sniper (200 - 5000 Studs / Unlimited),
+                  Anti-Pixel Far Marker, Deteksi Senjata, Chams,
+                  2D Box, Health Bar, Tracers, Bot AI & Loot
+      3. Player : Run (WalkSpeed), Stealth Fly (Sync Shortcut),
+                  Infinite Jump, Noclip, Fullbright / No Fog,
+                  Custom Camera FOV (Sniper Zoom), Max Zoom
     ==========================================================
 ]]
 
 return function(ctx)
+    if type(ctx) ~= "table" or not ctx.CreateTab then
+        return
+    end
+
     local Players = game:GetService("Players")
     local RunService = game:GetService("RunService")
-    local Workspace = game:GetService("Workspace")
     local UserInputService = game:GetService("UserInputService")
-    local CollectionService = game:GetService("CollectionService")
-    local CoreGui = game:GetService("CoreGui")
+    local Lighting = game:GetService("Lighting")
 
-    local player = (ctx and ctx.Player) or Players.LocalPlayer
-    local playerGui = player:FindFirstChildOfClass("PlayerGui")
-    local safeUiRoot = (type(gethui) == "function" and gethui()) or CoreGui
+    local player = ctx.Player or Players.LocalPlayer
+    local Theme = ctx.Theme or {}
+    local Utils = ctx.Utils or {}
+    local gameGui = ctx.ScreenGui
 
-    local FOV_COLORS = {
-        { Name = "Cyan Neon",    Color = Color3.fromRGB(0, 225, 255) },
-        { Name = "Merah Tempur", Color = Color3.fromRGB(255, 65, 75) },
-        { Name = "Hijau Taktis", Color = Color3.fromRGB(55, 240, 125) },
-        { Name = "Kuning Emas",  Color = Color3.fromRGB(255, 210, 50) },
-        { Name = "Putih Bersih", Color = Color3.fromRGB(245, 248, 255) },
+    -- Nonaktifkan fitur gerak umum bawaan hub agar tidak bentrok dengan tab Player game
+    if ctx.Profile then
+        ctx.Profile.IncludeBasic = false
+    end
+
+    -- ======================================================
+    -- PENYIMPANAN STATE ASLI (UNTUK RESTORE AMAN SAAT UNLOAD)
+    -- ======================================================
+    local origLighting = {
+        Brightness = Lighting.Brightness,
+        ClockTime = Lighting.ClockTime,
+        FogEnd = Lighting.FogEnd,
+        FogStart = Lighting.FogStart,
+        GlobalShadows = Lighting.GlobalShadows,
+        Ambient = Lighting.Ambient,
+        OutdoorAmbient = Lighting.OutdoorAmbient,
     }
 
-    local ACTIVATION_MODES = { "Tahan Bidik (RMB)", "Tahan Tembak (LMB)", "Selalu Aktif (Auto)" }
-    local TARGET_FILTERS   = { "Semua (Player + Bot)", "Hanya Pemain Asli", "Hanya Bot AI" }
-    local TARGET_PARTS     = { "Head", "UpperTorso", "Hitbox", "Dinamis (Head/Body)" }
+    local initCam = workspace.CurrentCamera
+    local origCameraFov = initCam and initCam.FieldOfView or 70
+    local origMaxZoom = player.CameraMaxZoomDistance
 
-    local state = {
-        AimEnabled = false,
-        AimModeIdx = 1,
-        AimTargetFilterIdx = 1,
-        AimPartIdx = 1,
-        AimSmoothness = 6,
-        AimMaxDistance = 300,
-        PredictionEnabled = true,
-        PredictionFactor = 0.135,
-        TeamCheck = true,
-        WallCheck = true,
-        IgnoreSpawnShield = true,
-
-        FovVisible = true,
-        FovRadius = 150,
-        FovThickness = 1.6,
-        FovColorIdx = 1,
-        FovLockedColor = Color3.fromRGB(255, 70, 85),
-
+    -- ======================================================
+    -- KONFIGURASI FITUR
+    -- ======================================================
+    local Config = {
+        -- Combat
+        AimbotEnabled = false,
+        AimbotShowFov = true,
+        AimbotFovRadius = 135,
+        AimbotSmoothness = 6,
+        AimbotWallCheck = true,
+        AimbotIncludeBots = true,
+        AimbotHeadshot = false,
         NoRecoilEnabled = false,
-        TriggerbotEnabled = false,
-        TriggerDelay = 0.04,
 
-        BotEspEnabled = false,
-        PlayerEspEnabled = false,
-        EspBox = true,
-        EspName = true,
-        EspHealth = true,
-        EspDistance = true,
+        -- ESP (Sniper Range & Visibility)
+        EspUnlimitedDist = false,
+        EspMaxDistance = 3000,
+        EspFarAssist = true,
+        EspPlayers = true,
+        EspBots = true,
         EspChams = true,
+        EspBoxes = true,
+        EspInfo = true,
+        EspHealth = true,
         EspTracers = false,
-        EspMaxDistance = 450,
-        LootEspEnabled = false,
+        EspLoot = false,
+        EspLootMaxDist = 650,
 
-        BotColor = Color3.fromRGB(255, 175, 45),
-        PlayerColor = Color3.fromRGB(255, 65, 85),
-        LootColor = Color3.fromRGB(95, 235, 165),
+        -- Player (Movement & Tactical View)
+        RunEnabled = false,
+        RunSpeed = 28,
+        FlyEnabled = false,
+        FlySpeed = 48,
+        InfJumpEnabled = false,
+        JumpPower = 85,
+        NoclipEnabled = false,
+        FullbrightEnabled = false,
+        CustomFovEnabled = false,
+        CustomFovValue = 80,
+        UnlockZoomEnabled = false,
     }
 
-    local connections = {}
-    local function trackConn(conn)
-        if ctx and ctx.TrackConnection then
-            ctx.TrackConnection(conn)
-        else
-            table.insert(connections, conn)
-        end
-        return conn
-    end
-
-    -- Helper Selector (Klik Kiri maju, Klik Kanan mundur)
-    local function addCycleSelector(page, title, desc, getLabel, onStep)
-        local T = (ctx and ctx.Theme) or {
-            Card = Color3.fromRGB(22, 27, 38),
-            AccentDark = Color3.fromRGB(16, 48, 66),
-            Accent = Color3.fromRGB(0, 212, 255),
-            Text = Color3.fromRGB(242, 245, 252),
-            SubText = Color3.fromRGB(145, 156, 178),
-        }
-
-        local card = Instance.new("Frame")
-        card.Size = UDim2.new(1, 0, 0, 50)
-        card.BackgroundColor3 = T.Card
-        card.BorderSizePixel = 0
-        card.Parent = page
-        Instance.new("UICorner", card).CornerRadius = UDim.new(0, 8)
-
-        local tLbl = Instance.new("TextLabel", card)
-        tLbl.Size = UDim2.new(0.58, -12, 0, 20)
-        tLbl.Position = UDim2.new(0, 12, 0, 6)
-        tLbl.BackgroundTransparency = 1
-        tLbl.Font = Enum.Font.GothamBold
-        tLbl.TextSize = 12
-        tLbl.TextXAlignment = Enum.TextXAlignment.Left
-        tLbl.TextColor3 = T.Text
-        tLbl.Text = title
-
-        local dLbl = Instance.new("TextLabel", card)
-        dLbl.Size = UDim2.new(0.58, -12, 0, 16)
-        dLbl.Position = UDim2.new(0, 12, 0, 26)
-        dLbl.BackgroundTransparency = 1
-        dLbl.Font = Enum.Font.Gotham
-        dLbl.TextSize = 10
-        dLbl.TextXAlignment = Enum.TextXAlignment.Left
-        dLbl.TextColor3 = T.SubText
-        dLbl.Text = desc
-
-        local btn = Instance.new("TextButton", card)
-        btn.Size = UDim2.new(0.40, -10, 0, 30)
-        btn.Position = UDim2.new(0.60, 0, 0.5, -15)
-        btn.BackgroundColor3 = T.AccentDark
-        btn.Font = Enum.Font.GothamBold
-        btn.TextSize = 11
-        btn.TextColor3 = T.Accent
-        btn.Text = getLabel()
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
-        btn.MouseButton1Click:Connect(function()
-            onStep(1)
-            btn.Text = getLabel()
-        end)
-        btn.MouseButton2Click:Connect(function()
-            onStep(-1)
-            btn.Text = getLabel()
-        end)
-    end
+    -- ======================================================
+    -- PEMBUATAN TAB DI JENDELA GUI GAME
+    -- ======================================================
+    local combatPage = ctx.CreateTab("Combat", "🎯", 1)
+    local espPage = ctx.CreateTab("ESP", "👁", 2)
+    local playerPage = ctx.CreateTab("Player", "🏃", 3)
 
     -- ======================================================
-    -- 1. PEMINDAI ENTITAS (PEMAIN ASLI, AI BOT & SKUAD)
+    -- TAB 1: COMBAT (AIMBOT HALUS & NO RECOIL)
     -- ======================================================
-    local hasDrawing = (type(Drawing) == "table" or type(Drawing) == "userdata") and type(Drawing.new) == "function"
-    local squadCache = {}
-    local lastSquadScan = 0
+    ctx.AddInfoBanner(
+        combatPage,
+        "Security Safe Aktif • Aimbot menggunakan Smooth Lerp + Wall Check tanpa manipulasi Remote server.",
+        Theme.AccentDark,
+        Theme.Accent
+    )
 
-    local function refreshSquadMembers()
-        local now = os.clock()
-        if (now - lastSquadScan) < 1.2 then return end
-        lastSquadScan = now
+    ctx.AddSectionHeader(combatPage, "Smooth Aimbot (Tahan Klik Kanan / Aim)")
 
-        table.clear(squadCache)
-        squadCache[player.Name:lower()] = true
-        if player.DisplayName then
-            squadCache[player.DisplayName:lower()] = true
-        end
+    ctx.AddToggle(combatPage, "Aktifkan Aimbot", "Membidik musuh terdekat di dalam lingkaran FOV", false, function(s)
+        Config.AimbotEnabled = s
+    end)
 
-        if not playerGui then
-            playerGui = player:FindFirstChildOfClass("PlayerGui")
-        end
-        if not playerGui then return end
+    ctx.AddToggle(combatPage, "Tampilkan Lingkaran FOV", "Menampilkan batas radius bidikan di tengah layar", true, function(s)
+        Config.AimbotShowFov = s
+    end)
 
-        local nametags = playerGui:FindFirstChild("Nametags")
-        if nametags then
-            for _, tagObj in ipairs(nametags:GetChildren()) do
-                local nLow = tagObj.Name:lower()
-                if #nLow > 0 then squadCache[nLow] = true end
-                for _, desc in ipairs(tagObj:GetDescendants()) do
-                    if desc:IsA("TextLabel") and type(desc.Text) == "string" and #desc.Text > 1 then
-                        local clean = desc.Text:gsub("^%d+%s*", ""):gsub("%s*%-.*$", ""):lower()
-                        if #clean >= 2 then squadCache[clean] = true end
-                    end
-                end
-            end
-        end
-    end
+    ctx.AddSlider(combatPage, "Radius FOV", 40, 360, 135, "PX", function(v)
+        Config.AimbotFovRadius = v
+    end)
 
-    local function isTeammate(model, linkedPlayer)
-        if not state.TeamCheck then return false end
-        if linkedPlayer then
-            if linkedPlayer == player then return true end
-            if player.Team ~= nil and linkedPlayer.Team == player.Team then return true end
-            local mySq = player:GetAttribute("Squad") or player:GetAttribute("SquadId") or player:GetAttribute("TeamId")
-            local otSq = linkedPlayer:GetAttribute("Squad") or linkedPlayer:GetAttribute("SquadId") or linkedPlayer:GetAttribute("TeamId")
-            if mySq ~= nil and otSq ~= nil and mySq == otSq then return true end
-        end
+    ctx.AddSlider(combatPage, "Kehalusan Bidikan (Smooth)", 1, 20, 6, "LVL", function(v)
+        Config.AimbotSmoothness = v
+    end)
 
-        local myChar = player.Character
-        if myChar then
-            local cSq = myChar:GetAttribute("Squad") or myChar:GetAttribute("SquadId") or myChar:GetAttribute("TeamId")
-            local mSq = model:GetAttribute("Squad") or model:GetAttribute("SquadId") or model:GetAttribute("TeamId")
-            if cSq ~= nil and mSq ~= nil and cSq == mSq then return true end
-        end
+    ctx.AddToggle(combatPage, "Cek Dinding (Wall Check)", "Hanya mengunci target yang terlihat langsung (aman)", true, function(s)
+        Config.AimbotWallCheck = s
+    end)
 
-        if squadCache[model.Name:lower()] then return true end
-        if linkedPlayer and linkedPlayer.DisplayName and squadCache[linkedPlayer.DisplayName:lower()] then
-            return true
-        end
-        return false
-    end
+    ctx.AddToggle(combatPage, "Targetkan Bot AI", "Ikut membidik Bot AI di arena Dropzone", true, function(s)
+        Config.AimbotIncludeBots = s
+    end)
 
-    local function resolveTargetPart(model, modeIdx)
-        if modeIdx == 4 then
-            modeIdx = ((math.floor(os.clock() * 1.5) % 3) == 0) and 1 or 2
-        end
-        if modeIdx == 1 then
-            return model:FindFirstChild("Head") or model:FindFirstChild("UpperTorso") or model:FindFirstChild("HumanoidRootPart")
-        elseif modeIdx == 2 then
-            return model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or model:FindFirstChild("HumanoidRootPart")
-        elseif modeIdx == 3 then
-            for _, desc in ipairs(model:GetDescendants()) do
-                if desc:IsA("BasePart") and CollectionService:HasTag(desc, "Hitbox") then
-                    return desc
-                end
-            end
-            return model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
-        end
-        return model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart")
-    end
+    ctx.AddToggle(combatPage, "Prioritas Kepala (Headshot)", "OFF = Badan (lebih stabil), ON = Kepala", false, function(s)
+        Config.AimbotHeadshot = s
+    end)
 
-    local trackedEntities = {}
-    local lastEntityScan = 0
+    ctx.AddSectionHeader(combatPage, "Kontrol Senjata")
 
-    local function scanLiveEntities()
-        local now = os.clock()
-        if (now - lastEntityScan) < 0.25 then return end
-        lastEntityScan = now
-
-        refreshSquadMembers()
-        table.clear(trackedEntities)
-
-        local container = Workspace:FindFirstChild("Live") or Workspace
-        local myChar = player.Character
-
-        for _, obj in ipairs(container:GetChildren()) do
-            if obj:IsA("Model") and obj ~= myChar and obj.Name ~= player.Name then
-                local hum = obj:FindFirstChildOfClass("Humanoid")
-                local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head") or obj.PrimaryPart
-                if hum and root and hum.Health > 0 then
-                    local linkedPlayer = Players:GetPlayerFromCharacter(obj) or Players:FindFirstChild(obj.Name)
-                    local isBotAttr = (obj:GetAttribute("IsBot") == true)
-                        or (obj:GetAttribute("Bot") == true)
-                        or (obj:GetAttribute("AI") == true)
-                        or (obj:GetAttribute("NPC") == true)
-
-                    table.insert(trackedEntities, {
-                        Model = obj,
-                        Humanoid = hum,
-                        Root = root,
-                        IsBot = isBotAttr or (linkedPlayer == nil),
-                        IsTeammate = isTeammate(obj, linkedPlayer),
-                        DisplayName = (linkedPlayer and linkedPlayer.DisplayName) or obj.Name,
-                    })
-                end
-            end
-        end
-    end
+    ctx.AddToggle(combatPage, "No Recoil (Stabilizer Kamera)", "Meredam hentakan vertikal kamera saat menembak", false, function(s)
+        Config.NoRecoilEnabled = s
+    end)
 
     -- ======================================================
-    -- 2. WALL CHECK & LINGKARAN FOV AIMBOT
+    -- TAB 2: ESP (JARAK SNIPER 200 - 5000 STUDS & UNLIMITED)
     -- ======================================================
-    local rayParams = RaycastParams.new()
-    rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    rayParams.IgnoreWater = true
+    ctx.AddInfoBanner(
+        espPage,
+        "Mode Sniper ESP • Mendukung deteksi hingga 5000 studs / Unlimited agar sniper jarak jauh tetap terlihat.",
+        Theme.AccentDark,
+        Theme.Accent
+    )
 
-    local function isTargetVisible(originPos, targetPart, targetModel)
-        if not state.WallCheck then return true end
-        local ignoreList = {}
-        if player.Character then table.insert(ignoreList, player.Character) end
-        if targetModel then table.insert(ignoreList, targetModel) end
-        for _, fName in ipairs({ "FX", "ZoneFX", "ArenaFX", "DeployFX", "FarViewFX", "FootstepFX", "GlassShards", "Projectiles" }) do
-            local f = Workspace:FindFirstChild(fName)
-            if f then table.insert(ignoreList, f) end
-        end
-        rayParams.FilterDescendantsInstances = ignoreList
+    ctx.AddSectionHeader(espPage, "Pengaturan Jarak ESP (Sniper Range)")
 
-        local result = Workspace:Raycast(originPos, targetPart.Position - originPos, rayParams)
-        if not result or not result.Instance then return true end
-        local hit = result.Instance
-        return hit:IsDescendantOf(targetModel) or CollectionService:HasTag(hit, "Glass") or (not hit.CanCollide) or (hit.Transparency >= 0.75)
-    end
+    ctx.AddToggle(espPage, "ESP Jarak Tanpa Batas (Unlimited)", "Tampilkan semua musuh di seluruh peta tanpa batas jarak", false, function(s)
+        Config.EspUnlimitedDist = s
+    end)
 
-    local fovCircle = nil
-    local fallbackFovGui = nil
-    local fallbackFovStroke = nil
+    ctx.AddSlider(espPage, "Jarak Maksimal ESP", 200, 5000, 3000, "STUDS", function(v)
+        Config.EspMaxDistance = v
+    end)
 
-    if hasDrawing then
-        local ok, c = pcall(Drawing.new, "Circle")
-        if ok and c then
-            c.Visible = false
-            c.Radius = state.FovRadius
-            c.Thickness = state.FovThickness
-            c.Color = FOV_COLORS[state.FovColorIdx].Color
-            c.Filled = false
-            c.Transparency = 0.9
-            c.NumSides = 64
-            fovCircle = c
-        end
-    end
+    ctx.AddToggle(espPage, "Penanda Sniper / Jarak Jauh", "Menjaga ukuran kotak tetap jelas & menandai senjata Sniper", true, function(s)
+        Config.EspFarAssist = s
+    end)
 
-    if not fovCircle then
-        local sg = Instance.new("ScreenGui")
-        sg.Name = "PK_Dropzone_FOV"
-        sg.ResetOnSpawn = false
-        sg.IgnoreGuiInset = true
-        sg.Parent = safeUiRoot
-        fallbackFovGui = sg
+    ctx.AddSectionHeader(espPage, "Visual ESP Pemain & Bot")
 
-        local ring = Instance.new("Frame", sg)
-        ring.Name = "Ring"
-        ring.AnchorPoint = Vector2.new(0.5, 0.5)
-        ring.BackgroundTransparency = 1
-        ring.Visible = false
-        Instance.new("UICorner", ring).CornerRadius = UDim.new(1, 0)
+    ctx.AddToggle(espPage, "ESP Pemain (Player)", "Menampilkan posisi pemain asli di server", true, function(s)
+        Config.EspPlayers = s
+    end)
 
-        local st = Instance.new("UIStroke", ring)
-        st.Thickness = state.FovThickness
-        st.Color = FOV_COLORS[state.FovColorIdx].Color
-        fallbackFovStroke = st
-    end
+    ctx.AddToggle(espPage, "ESP Bot AI", "Menampilkan posisi Bot AI di sekitar map", true, function(s)
+        Config.EspBots = s
+    end)
 
-    local function updateFovVisual(centerPos, hasLockedTarget)
-        local show = state.AimEnabled and state.FovVisible
-        local col = hasLockedTarget and state.FovLockedColor or FOV_COLORS[state.FovColorIdx].Color
+    ctx.AddToggle(espPage, "Chams (Highlight Tembus Dinding)", "Siluet karakter melalui Adornee eksternal (aman)", true, function(s)
+        Config.EspChams = s
+    end)
 
-        if fovCircle then
-            fovCircle.Visible = show
-            if show then
-                fovCircle.Position = centerPos
-                fovCircle.Radius = state.FovRadius
-                fovCircle.Thickness = state.FovThickness
-                fovCircle.Color = col
-            end
-        elseif fallbackFovGui then
-            local ring = fallbackFovGui:FindFirstChild("Ring")
-            if ring then
-                ring.Visible = show
-                if show then
-                    ring.Position = UDim2.fromOffset(centerPos.X, centerPos.Y)
-                    ring.Size = UDim2.fromOffset(state.FovRadius * 2, state.FovRadius * 2)
-                    if fallbackFovStroke then
-                        fallbackFovStroke.Thickness = state.FovThickness
-                        fallbackFovStroke.Color = col
-                    end
-                end
-            end
-        end
-    end
+    ctx.AddToggle(espPage, "Kotak 2D (2D Box)", "Bingkai kotak presisi di sekitar karakter lawan", true, function(s)
+        Config.EspBoxes = s
+    end)
+
+    ctx.AddToggle(espPage, "Nama, Jarak & Senjata", "Menampilkan @Nama, jarak (studs), dan senjata aktif", true, function(s)
+        Config.EspInfo = s
+    end)
+
+    ctx.AddToggle(espPage, "Bar Darah (Health Bar)", "Indikator sisa HP target secara real-time", true, function(s)
+        Config.EspHealth = s
+    end)
+
+    ctx.AddToggle(espPage, "Garis Penunjuk (Tracers)", "Garis dari bawah layar menuju posisi lawan / sniper", false, function(s)
+        Config.EspTracers = s
+    end)
+
+    ctx.AddSectionHeader(espPage, "ESP Loot & Supply")
+
+    ctx.AddToggle(espPage, "ESP Loot / Peti / Senjata", "Menandai senjata, amunisi, dan supply drop di tanah", false, function(s)
+        Config.EspLoot = s
+    end)
+
+    ctx.AddSlider(espPage, "Jarak Maksimal ESP Loot", 100, 2000, 650, "STUDS", function(v)
+        Config.EspLootMaxDist = v
+    end)
 
     -- ======================================================
-    -- 3. NO RECOIL & NO SPREAD
+    -- TAB 3: PLAYER (RUN, FLY, NOCLIP, JUMP, FOV & FULLBRIGHT)
     -- ======================================================
-    local backupWeaponProps = {}
-    local RECOIL_KEYS = {
-        recoil = true, recoilup = true, recoilside = true,
-        verticalrecoil = true, horizontalrecoil = true,
-        camerarecoil = true, camerakick = true, kick = true,
-        spread = true, hipspread = true, adsspread = true,
-        maxspread = true, minspread = true, bloom = true,
-        recoilmin = true, recoilmax = true, sway = true
-    }
+    ctx.AddInfoBanner(
+        playerPage,
+        "Kontrol Karakter & Kamera • Kecepatan dibatasi pada rentang aman agar tidak terkena rubberband server.",
+        Theme.AccentDark,
+        Theme.TextPrimary
+    )
 
-    local function makeWritable(tbl)
-        if type(tbl) ~= "table" then return false end
-        if type(table.isfrozen) == "function" and table.isfrozen(tbl) then
-            if type(setreadonly) == "function" then pcall(setreadonly, tbl, false)
-            elseif type(make_writeable) == "function" then pcall(make_writeable, tbl) end
+    ctx.AddSectionHeader(playerPage, "Pergerakan (Movement)")
+
+    ctx.AddToggle(playerPage, "Run / Lari Cepat", "Meningkatkan kecepatan lari karakter (WalkSpeed)", false, function(s)
+        Config.RunEnabled = s
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.WalkSpeed = s and Config.RunSpeed or 16
         end
-        return not (type(table.isfrozen) == "function" and table.isfrozen(tbl))
-    end
+    end)
 
-    local function applyNoRecoilPatch(enable)
-        if enable then
-            if type(getgc) ~= "function" then return end
-            local ok, gcList = pcall(getgc, true)
-            if not ok or type(gcList) ~= "table" then return end
-            for _, obj in ipairs(gcList) do
-                if type(obj) == "table" and not (type(table.isfrozen) == "function" and table.isfrozen(obj)) then
-                    if (obj.Damage ~= nil or obj.FireRate ~= nil or obj.MagSize ~= nil or obj.Recoil ~= nil or obj.Spread ~= nil) and makeWritable(obj) then
-                        for k, v in pairs(obj) do
-                            if type(k) == "string" and type(v) == "number" and v > 0 and RECOIL_KEYS[k:lower()] then
-                                local saved = false
-                                for _, e in ipairs(backupWeaponProps) do
-                                    if e.tbl == obj and e.key == k then saved = true break end
-                                end
-                                if not saved then
-                                    table.insert(backupWeaponProps, { tbl = obj, key = k, val = v })
-                                end
-                                pcall(function() obj[k] = 0.01 end)
-                            end
-                        end
-                    end
-                end
+    ctx.AddSlider(playerPage, "Kecepatan Lari", 16, 65, 28, "WS", function(v)
+        Config.RunSpeed = v
+        if Config.RunEnabled then
+            local char = player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum then
+                hum.WalkSpeed = v
             end
-        else
-            for _, e in ipairs(backupWeaponProps) do
-                pcall(function()
-                    if makeWritable(e.tbl) then e.tbl[e.key] = e.val end
-                end)
-            end
-            table.clear(backupWeaponProps)
+        end
+    end)
+
+    local flyToggleCtrl = nil
+    local flyConn = nil
+
+    local function stopDropFly()
+        Config.FlyEnabled = false
+        if flyConn then
+            flyConn:Disconnect()
+            flyConn = nil
+        end
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.PlatformStand = false
+        end
+        if flyToggleCtrl and flyToggleCtrl.Get() ~= false then
+            flyToggleCtrl.Set(false, true)
         end
     end
 
-    -- ======================================================
-    -- 4. SYSTEM ESP (BOT AI, PEMAIN ASLI, CHAMS & LOOT)
-    -- ======================================================
-    local espObjects = {}
-    local lootObjects = {}
-
-    local function removeEntityEsp(model)
-        local data = espObjects[model]
-        if not data then return end
-        for _, dObj in ipairs({ data.Box, data.HealthBg, data.HealthBar, data.NameTag, data.Tracer }) do
-            if dObj then pcall(function() dObj:Remove() end) end
+    local function startDropFly()
+        if flyConn then
+            flyConn:Disconnect()
+            flyConn = nil
         end
-        if data.Highlight then pcall(function() data.Highlight:Destroy() end) end
-        espObjects[model] = nil
-    end
-
-    local function clearAllEsp()
-        for model in pairs(espObjects) do removeEntityEsp(model) end
-        for inst, data in pairs(lootObjects) do
-            if data.Label then pcall(function() data.Label:Remove() end) end
-            lootObjects[inst] = nil
-        end
-    end
-
-    local function ensureEntityEsp(model)
-        if espObjects[model] then return espObjects[model] end
-        local data = {}
-        if hasDrawing then
-            local box = Drawing.new("Square")
-            box.Thickness = 1.4
-            box.Filled = false
-            box.Visible = false
-            data.Box = box
-
-            local hpBg = Drawing.new("Square")
-            hpBg.Thickness = 1
-            hpBg.Filled = true
-            hpBg.Color = Color3.fromRGB(15, 18, 24)
-            hpBg.Transparency = 0.75
-            hpBg.Visible = false
-            data.HealthBg = hpBg
-
-            local hpBar = Drawing.new("Square")
-            hpBar.Thickness = 1
-            hpBar.Filled = true
-            hpBar.Visible = false
-            data.HealthBar = hpBar
-
-            local tag = Drawing.new("Text")
-            tag.Size = 13
-            tag.Center = true
-            tag.Outline = true
-            tag.OutlineColor = Color3.fromRGB(10, 12, 16)
-            tag.Visible = false
-            data.NameTag = tag
-
-            local tracer = Drawing.new("Line")
-            tracer.Thickness = 1.1
-            tracer.Transparency = 0.75
-            tracer.Visible = false
-            data.Tracer = tracer
-        end
-
-        local hl = Instance.new("Highlight")
-        hl.Name = "PK_Chams"
-        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.FillTransparency = 0.68
-        hl.OutlineTransparency = 0.15
-        hl.Adornee = model
-        hl.Enabled = false
-        hl.Parent = safeUiRoot
-        data.Highlight = hl
-
-        espObjects[model] = data
-        return data
-    end
-
-    local lastLootScan = 0
-    local function updateLootEsp(cam, myPos)
-        if not state.LootEspEnabled then
-            for inst, data in pairs(lootObjects) do
-                if data.Label then pcall(function() data.Label:Remove() end) end
-                lootObjects[inst] = nil
-            end
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not root or not hum or hum.Health <= 0 then
+            stopDropFly()
             return
         end
 
-        local now = os.clock()
-        if (now - lastLootScan) >= 1.2 then
-            lastLootScan = now
-            local seen = {}
-            for _, fName in ipairs({ "Loot", "Crates", "ChristmasSocks" }) do
-                local folder = Workspace:FindFirstChild(fName)
-                if folder then
-                    for _, item in ipairs(folder:GetChildren()) do
-                        local part = item:IsA("BasePart") and item or item:FindFirstChildWhichIsA("BasePart", true)
-                        if part then
-                            seen[item] = true
-                            if not lootObjects[item] then
-                                local entry = { Part = part, Category = fName }
-                                if hasDrawing then
-                                    local lbl = Drawing.new("Text")
-                                    lbl.Size = 12
-                                    lbl.Center = true
-                                    lbl.Outline = true
-                                    lbl.Color = state.LootColor
-                                    lbl.Visible = false
-                                    entry.Label = lbl
-                                end
-                                lootObjects[item] = entry
-                            end
-                        end
-                    end
-                end
-            end
-            for inst, data in pairs(lootObjects) do
-                if not seen[inst] or not inst.Parent then
-                    if data.Label then pcall(function() data.Label:Remove() end) end
-                    lootObjects[inst] = nil
-                end
-            end
+        Config.FlyEnabled = true
+        hum.PlatformStand = true
+        if flyToggleCtrl and flyToggleCtrl.Get() ~= true then
+            flyToggleCtrl.Set(true, true)
         end
 
-        for _, data in pairs(lootObjects) do
-            if data.Label and data.Part and data.Part.Parent then
-                local dist = (data.Part.Position - myPos).Magnitude
-                if dist <= 180 then
-                    local sp, onScreen = cam:WorldToViewportPoint(data.Part.Position + Vector3.new(0, 1.2, 0))
-                    data.Label.Visible = onScreen and sp.Z > 0
-                    if data.Label.Visible then
-                        data.Label.Position = Vector2.new(sp.X, sp.Y)
-                        data.Label.Text = string.format("[%s] %.0fm", data.Category, dist)
-                    end
+        flyConn = RunService.RenderStepped:Connect(function(dt)
+            if not Config.FlyEnabled or not root or not root.Parent or hum.Health <= 0 then
+                stopDropFly()
+                return
+            end
+            local cam = workspace.CurrentCamera
+            if not cam then return end
+
+            local dir = Vector3.zero
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0, 1, 0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+                dir -= Vector3.new(0, 1, 0)
+            end
+
+            -- Dukungan analog HP / Touch
+            if dir.Magnitude == 0 and hum.MoveDirection.Magnitude > 0.05 then
+                local moveFlat = hum.MoveDirection
+                local camRight = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+                local camForward = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+                if camRight.Magnitude > 0.01 and camForward.Magnitude > 0.01 then
+                    local forwardDot = moveFlat:Dot(camForward.Unit)
+                    local rightDot = moveFlat:Dot(camRight.Unit)
+                    dir = (cam.CFrame.LookVector * forwardDot) + (cam.CFrame.RightVector * rightDot)
                 else
-                    data.Label.Visible = false
+                    dir = moveFlat
                 end
             end
-        end
+
+            if dir.Magnitude > 0 then
+                root.CFrame += dir.Unit * Config.FlySpeed * dt
+            end
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
     end
 
-    -- ======================================================
-    -- 5. LOOP RENDERSTEPPED (AIM ASSIST, ESP & TRIGGERBOT)
-    -- ======================================================
-    local function isAimInputActive()
-        if state.AimModeIdx == 3 then return true
-        elseif state.AimModeIdx == 1 then return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
-        elseif state.AimModeIdx == 2 then return UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) end
-        return false
+    flyToggleCtrl = ctx.AddToggle(
+        playerPage,
+        "Stealth Fly",
+        "Terbang bebas (sinkron dengan tombol shortcut Fly)",
+        false,
+        function(s)
+            if s then
+                startDropFly()
+            else
+                stopDropFly()
+            end
+        end
+    )
+
+    -- Sinkronkan tombol shortcut Fly di Hub Utama dengan Fly di tab Player game
+    if type(ctx.SetCustomFlyToggle) == "function" then
+        ctx.SetCustomFlyToggle(function()
+            if flyToggleCtrl then
+                flyToggleCtrl.Set(not Config.FlyEnabled, false)
+            end
+        end)
     end
 
-    local lastTriggerTime = 0
-    local recoilRefreshTimer = 0
-    local lastCamLook = nil
+    ctx.AddSlider(playerPage, "Kecepatan Terbang", 16, 110, 48, "SPD", function(v)
+        Config.FlySpeed = v
+    end)
 
-    trackConn(RunService.RenderStepped:Connect(function(dt)
-        local cam = Workspace.CurrentCamera
-        if not cam then return end
+    ctx.AddToggle(playerPage, "Infinite Jump", "Melompat berkali-kali di udara", false, function(s)
+        Config.InfJumpEnabled = s
+    end)
 
-        scanLiveEntities()
+    ctx.AddSlider(playerPage, "Tinggi Lompatan", 50, 140, 85, "JP", function(v)
+        Config.JumpPower = v
+    end)
 
-        local vp = cam.ViewportSize
-        local screenCenter = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-        local myChar = player.Character
-        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-        local myPos = myRoot and myRoot.Position or cam.CFrame.Position
+    local savedPartCollision = setmetatable({}, { __mode = "k" })
 
-        local activeModels = {}
-        for _, ent in ipairs(trackedEntities) do activeModels[ent.Model] = true end
-        for model in pairs(espObjects) do
-            if not activeModels[model] or not model.Parent then removeEntityEsp(model) end
-        end
-
-        local bestTargetPart = nil
-        local bestTargetModel = nil
-        local bestScreenDist = state.FovRadius
-        local anyEspOn = state.BotEspEnabled or state.PlayerEspEnabled
-
-        for _, ent in ipairs(trackedEntities) do
-            local model, hum, root = ent.Model, ent.Humanoid, ent.Root
-            local dist3D = (root.Position - myPos).Magnitude
-
-            local showEsp = (not ent.IsTeammate) and (dist3D <= state.EspMaxDistance)
-                and ((ent.IsBot and state.BotEspEnabled) or ((not ent.IsBot) and state.PlayerEspEnabled))
-
-            if showEsp then
-                local esp = ensureEntityEsp(model)
-                local col = ent.IsBot and state.BotColor or state.PlayerColor
-
-                if esp.Highlight then
-                    esp.Highlight.Enabled = state.EspChams
-                    esp.Highlight.FillColor = col
-                    esp.Highlight.OutlineColor = col
-                end
-
-                local headPos = (model:FindFirstChild("Head") and model.Head.Position or root.Position) + Vector3.new(0, 1.3, 0)
-                local feetPos = root.Position - Vector3.new(0, 3.0, 0)
-                local top2D, topVis = cam:WorldToViewportPoint(headPos)
-                local bot2D, botVis = cam:WorldToViewportPoint(feetPos)
-
-                if (topVis or botVis) and top2D.Z > 0 then
-                    local boxH = math.max(14, math.abs(bot2D.Y - top2D.Y))
-                    local boxW = boxH * 0.58
-                    local boxX = top2D.X - (boxW * 0.5)
-                    local boxY = top2D.Y
-
-                    if esp.Box then
-                        esp.Box.Visible = state.EspBox
-                        esp.Box.Color = col
-                        esp.Box.Position = Vector2.new(boxX, boxY)
-                        esp.Box.Size = Vector2.new(boxW, boxH)
-                    end
-
-                    if esp.HealthBg and esp.HealthBar then
-                        local hpRatio = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
-                        esp.HealthBg.Visible = state.EspHealth
-                        esp.HealthBar.Visible = state.EspHealth
-                        if state.EspHealth then
-                            local barX = boxX - 6
-                            esp.HealthBg.Position = Vector2.new(barX, boxY)
-                            esp.HealthBg.Size = Vector2.new(3, boxH)
-                            local fillH = math.max(1, boxH * hpRatio)
-                            esp.HealthBar.Color = Color3.fromRGB(255 * (1 - hpRatio), 235 * hpRatio, 70)
-                            esp.HealthBar.Position = Vector2.new(barX, boxY + (boxH - fillH))
-                            esp.HealthBar.Size = Vector2.new(3, fillH)
-                        end
-                    end
-
-                    if esp.NameTag then
-                        esp.NameTag.Visible = state.EspName or state.EspDistance
-                        if esp.NameTag.Visible then
-                            local prefix = ent.IsBot and "[BOT] " or ""
-                            local nameStr = state.EspName and (prefix .. ent.DisplayName) or (ent.IsBot and "[BOT]" or "")
-                            local distStr = state.EspDistance and string.format(" (%.0fm)", dist3D) or ""
-                            esp.NameTag.Color = col
-                            esp.NameTag.Position = Vector2.new(top2D.X, boxY - 16)
-                            esp.NameTag.Text = nameStr .. distStr
-                        end
-                    end
-
-                    if esp.Tracer then
-                        esp.Tracer.Visible = state.EspTracers
-                        if state.EspTracers then
-                            esp.Tracer.Color = col
-                            esp.Tracer.From = Vector2.new(screenCenter.X, vp.Y - 10)
-                            esp.Tracer.To = Vector2.new(bot2D.X, bot2D.Y)
-                        end
-                    end
-                else
-                    if esp.Box then esp.Box.Visible = false end
-                    if esp.HealthBg then esp.HealthBg.Visible = false end
-                    if esp.HealthBar then esp.HealthBar.Visible = false end
-                    if esp.NameTag then esp.NameTag.Visible = false end
-                    if esp.Tracer then esp.Tracer.Visible = false end
-                end
-            elseif espObjects[model] then
-                removeEntityEsp(model)
-            end
-
-            if state.AimEnabled and (not ent.IsTeammate) and (dist3D <= state.AimMaxDistance) then
-                local allowType = (state.AimTargetFilterIdx == 1)
-                    or (state.AimTargetFilterIdx == 2 and not ent.IsBot)
-                    or (state.AimTargetFilterIdx == 3 and ent.IsBot)
-                local hasShield = state.IgnoreSpawnShield and CollectionService:HasTag(model, "SpawnShield")
-
-                if allowType and not hasShield then
-                    local tPart = resolveTargetPart(model, state.AimPartIdx)
-                    if tPart then
-                        local aimPos = tPart.Position
-                        if state.PredictionEnabled then
-                            local travel = math.clamp(dist3D / 650, 0.02, 0.35) * (state.PredictionFactor / 0.135)
-                            aimPos += root.AssemblyLinearVelocity * travel
-                        end
-                        local sPos, onScreen = cam:WorldToViewportPoint(aimPos)
-                        if onScreen and sPos.Z > 0 then
-                            local sDist = (Vector2.new(sPos.X, sPos.Y) - screenCenter).Magnitude
-                            if sDist <= bestScreenDist and isTargetVisible(cam.CFrame.Position, tPart, model) then
-                                bestScreenDist = sDist
-                                bestTargetPart = tPart
-                                bestTargetModel = model
-                            end
-                        end
-                    end
-                end
+    local function restoreNoclipParts()
+        for part, origCollide in pairs(savedPartCollision) do
+            if part and part.Parent and part:IsA("BasePart") then
+                part.CanCollide = origCollide
             end
         end
+        table.clear(savedPartCollision)
+    end
 
-        if not anyEspOn and next(espObjects) ~= nil then
-            for model in pairs(espObjects) do removeEntityEsp(model) end
+    ctx.AddToggle(playerPage, "Noclip (Tembus Objek)", "Menembus tembok/rintangan & pulih otomatis saat OFF", false, function(s)
+        Config.NoclipEnabled = s
+        if not s then
+            restoreNoclipParts()
         end
+    end)
 
-        updateLootEsp(cam, myPos)
-        updateFovVisual(screenCenter, bestTargetPart ~= nil)
+    ctx.AddSectionHeader(playerPage, "Visual & Kamera Sniper")
 
-        if state.AimEnabled and bestTargetPart and isAimInputActive() then
-            local targetPos = bestTargetPart.Position
-            if state.PredictionEnabled and bestTargetModel then
-                local root = bestTargetModel:FindFirstChild("HumanoidRootPart") or bestTargetPart
-                local dist3D = (targetPos - cam.CFrame.Position).Magnitude
-                local travel = math.clamp(dist3D / 650, 0.02, 0.35) * (state.PredictionFactor / 0.135)
-                targetPos += root.AssemblyLinearVelocity * travel
-            end
-            local desiredCF = CFrame.lookAt(cam.CFrame.Position, targetPos)
-            local smooth = math.max(1, state.AimSmoothness)
-            local alpha = (smooth <= 1) and 1 or math.clamp(1 - math.exp(-(60 / smooth) * dt), 0.04, 1)
-            cam.CFrame = cam.CFrame:Lerp(desiredCF, alpha)
-        end
-
-        if state.NoRecoilEnabled then
-            recoilRefreshTimer += dt
-            if recoilRefreshTimer >= 1.5 then
-                recoilRefreshTimer = 0
-                applyNoRecoilPatch(true)
-            end
-            local curLook = cam.CFrame.LookVector
-            if lastCamLook and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and not (state.AimEnabled and bestTargetPart and isAimInputActive()) then
-                local pitchDelta = curLook.Y - lastCamLook.Y
-                if pitchDelta > 0.0015 and pitchDelta < 0.065 then
-                    local corrected = Vector3.new(curLook.X, lastCamLook.Y + (pitchDelta * 0.15), curLook.Z).Unit
-                    cam.CFrame = CFrame.lookAt(cam.CFrame.Position, cam.CFrame.Position + corrected)
-                end
-            end
-            lastCamLook = cam.CFrame.LookVector
+    local function applyFullbrightState(enabled)
+        if enabled then
+            Lighting.Brightness = 2.2
+            Lighting.ClockTime = 14
+            Lighting.FogEnd = 100000
+            Lighting.FogStart = 99999
+            Lighting.GlobalShadows = false
+            Lighting.Ambient = Color3.fromRGB(165, 165, 165)
+            Lighting.OutdoorAmbient = Color3.fromRGB(165, 165, 165)
         else
-            lastCamLook = nil
+            Lighting.Brightness = origLighting.Brightness
+            Lighting.ClockTime = origLighting.ClockTime
+            Lighting.FogEnd = origLighting.FogEnd
+            Lighting.FogStart = origLighting.FogStart
+            Lighting.GlobalShadows = origLighting.GlobalShadows
+            Lighting.Ambient = origLighting.Ambient
+            Lighting.OutdoorAmbient = origLighting.OutdoorAmbient
         end
+    end
 
-        if state.TriggerbotEnabled and (os.clock() - lastTriggerTime) >= state.TriggerDelay then
-            local cRay = cam:ViewportPointToRay(screenCenter.X, screenCenter.Y)
-            local tParams = RaycastParams.new()
-            tParams.FilterType = Enum.RaycastFilterType.Exclude
-            tParams.FilterDescendantsInstances = myChar and { myChar } or {}
-            local hit = Workspace:Raycast(cRay.Origin, cRay.Direction * state.AimMaxDistance, tParams)
-            if hit and hit.Instance then
-                local hitModel = hit.Instance:FindFirstAncestorOfClass("Model")
-                if hitModel and activeModels[hitModel] then
-                    for _, ent in ipairs(trackedEntities) do
-                        if ent.Model == hitModel and not ent.IsTeammate then
-                            local allowType = (state.AimTargetFilterIdx == 1)
-                                or (state.AimTargetFilterIdx == 2 and not ent.IsBot)
-                                or (state.AimTargetFilterIdx == 3 and ent.IsBot)
-                            if allowType and not (state.IgnoreSpawnShield and CollectionService:HasTag(hitModel, "SpawnShield")) then
-                                lastTriggerTime = os.clock()
-                                if type(mouse1click) == "function" then
-                                    pcall(mouse1click)
-                                elseif type(mouse1press) == "function" and type(mouse1release) == "function" then
-                                    task.spawn(function()
-                                        pcall(mouse1press)
-                                        task.wait(0.02)
-                                        pcall(mouse1release)
-                                    end)
-                                end
-                            end
-                            break
-                        end
+    ctx.AddToggle(playerPage, "Fullbright & No Fog", "Hapus kabut & gelap agar sniper jarak jauh terlihat jelas", false, function(s)
+        Config.FullbrightEnabled = s
+        applyFullbrightState(s)
+    end)
+
+    ctx.AddToggle(playerPage, "Custom Camera FOV", "Atur sudut pandang kamera (30 = Zoom Sniper, 110 = Luas)", false, function(s)
+        Config.CustomFovEnabled = s
+        local cam = workspace.CurrentCamera
+        if cam and not s then
+            cam.FieldOfView = origCameraFov
+        end
+    end)
+
+    ctx.AddSlider(playerPage, "Nilai FOV Kamera", 30, 120, 80, "DEG", function(v)
+        Config.CustomFovValue = v
+        local cam = workspace.CurrentCamera
+        if cam and Config.CustomFovEnabled then
+            cam.FieldOfView = v
+        end
+    end)
+
+    ctx.AddToggle(playerPage, "Unlock Max Camera Zoom", "Perluas jarak zoom kamera untuk memantau sekitar", false, function(s)
+        Config.UnlockZoomEnabled = s
+        player.CameraMaxZoomDistance = s and 250 or origMaxZoom
+    end)
+
+    -- ======================================================
+    -- LOGIKA PLAYER MOVEMENT & VISUAL KAMERA
+    -- ======================================================
+    local lastJumpTick = 0
+    ctx.TrackConnection(UserInputService.JumpRequest:Connect(function()
+        if not Config.InfJumpEnabled or Config.FlyEnabled then
+            return
+        end
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not hum or not root or hum.Health <= 0 then
+            return
+        end
+        local now = os.clock()
+        if (now - lastJumpTick) < 0.08 then
+            return
+        end
+        lastJumpTick = now
+        if hum.Sit then
+            hum.Sit = false
+        end
+        local vel = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(vel.X, Config.JumpPower, vel.Z)
+    end))
+
+    ctx.TrackConnection(RunService.Stepped:Connect(function()
+        if Config.NoclipEnabled and player.Character then
+            for _, part in ipairs(player.Character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    if savedPartCollision[part] == nil then
+                        savedPartCollision[part] = part.CanCollide
+                    end
+                    if part.CanCollide then
+                        part.CanCollide = false
                     end
                 end
             end
@@ -769,156 +462,610 @@ return function(ctx)
     end))
 
     -- ======================================================
-    -- 6. MENU TAB DI JENDELA GAME TERPISAH
+    -- SISTEM DETEKSI TARGET (PEMAIN, BOT AI, SENJATA & LOOT)
     -- ======================================================
-    if ctx and ctx.CreateTab then
-        local aimPage = ctx.CreateTab("Aim Combat", "🎯", 1)
-        local _, aimBanner = ctx.AddInfoBanner(aimPage, "Dropzone Combat • Anti-Cheat Safe Mode")
+    local SNIPER_KEYWORDS = {
+        "sniper", "awm", "awp", "kar98", "m24", "barrett", "svd",
+        "dragunov", "marksman", "dmr", "mosin", "intervention", "scout", "bolt"
+    }
 
-        local function refreshAimBanner()
-            if not aimBanner then return end
-            local active = {}
-            if state.AimEnabled then table.insert(active, "Aimbot (" .. TARGET_PARTS[state.AimPartIdx] .. ")") end
-            if state.NoRecoilEnabled then table.insert(active, "No Recoil") end
-            if state.TriggerbotEnabled then table.insert(active, "Triggerbot") end
-            aimBanner.Text = (#active > 0) and ("Aktif: " .. table.concat(active, " • ")) or "Dropzone Combat • Anti-Cheat Safe Mode"
+    local LOOT_KEYWORDS = {
+        "loot", "drop", "airdrop", "supply", "crate", "chest",
+        "ammo", "medkit", "armor", "vest", "helmet", "weapon", "gun"
+    }
+
+    local function isSniperWeaponName(nameStr)
+        if type(nameStr) ~= "string" or nameStr == "" then
+            return false
+        end
+        if type(Utils.MatchesAny) == "function" then
+            return Utils.MatchesAny(nameStr, SNIPER_KEYWORDS)
+        end
+        local lower = nameStr:lower()
+        for _, kw in ipairs(SNIPER_KEYWORDS) do
+            if lower:find(kw, 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function getEquippedWeaponName(char)
+        if not char then return "" end
+        local tool = char:FindFirstChildWhichIsA("Tool")
+        if tool then
+            return tool.Name
+        end
+        for _, child in ipairs(char:GetChildren()) do
+            if child:IsA("Model") and child.Name ~= "Hair" and child.Name ~= "Accessory" then
+                if child:FindFirstChild("Handle") or child:FindFirstChild("Muzzle") or child:FindFirstChild("Barrel") then
+                    return child.Name
+                end
+            end
+        end
+        local attrWeapon = char:GetAttribute("EquippedWeapon") or char:GetAttribute("CurrentWeapon") or char:GetAttribute("Weapon")
+        if type(attrWeapon) == "string" then
+            return attrWeapon
+        end
+        return ""
+    end
+
+    local function getModelAnchorPart(model)
+        if not model then return nil end
+        return model:FindFirstChild("HumanoidRootPart")
+            or model.PrimaryPart
+            or model:FindFirstChild("UpperTorso")
+            or model:FindFirstChild("Torso")
+            or model:FindFirstChild("Head")
+            or model:FindFirstChildWhichIsA("BasePart")
+    end
+
+    local cachedBotModels = {}
+    local cachedLootItems = {}
+    local lastCacheScan = 0
+
+    local function scanWorkspaceEntities()
+        table.clear(cachedBotModels)
+        table.clear(cachedLootItems)
+
+        local myChar = player.Character
+        local playerChars = {}
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr.Character then
+                playerChars[plr.Character] = true
+            end
         end
 
-        ctx.AddSectionHeader(aimPage, "Aimbot & Aim Assist")
-        ctx.AddToggle(aimPage, "Aktifkan Aim Assist / Aimbot", "Kunci bidikan halus ke musuh dalam lingkaran FOV", false, function(v)
-            state.AimEnabled = v
-            refreshAimBanner()
-        end)
-
-        addCycleSelector(aimPage, "Mode Aktivasi Aim", "Klik untuk mengganti pemicu bidikan", function()
-            return ACTIVATION_MODES[state.AimModeIdx]
-        end, function(dir)
-            state.AimModeIdx = ((state.AimModeIdx - 1 + dir) % #ACTIVATION_MODES) + 1
-        end)
-
-        addCycleSelector(aimPage, "Prioritas Target Aim", "Targetkan Pemain Asli, Bot AI, atau Keduanya", function()
-            return TARGET_FILTERS[state.AimTargetFilterIdx]
-        end, function(dir)
-            state.AimTargetFilterIdx = ((state.AimTargetFilterIdx - 1 + dir) % #TARGET_FILTERS) + 1
-        end)
-
-        addCycleSelector(aimPage, "Bagian Tubuh Target", "Titik kunci bidikan pada model target", function()
-            return TARGET_PARTS[state.AimPartIdx]
-        end, function(dir)
-            state.AimPartIdx = ((state.AimPartIdx - 1 + dir) % #TARGET_PARTS) + 1
-            refreshAimBanner()
-        end)
-
-        if ctx.AddSlider then
-            ctx.AddSlider(aimPage, "Kehalusan Bidikan (Smoothness)", 1, 20, state.AimSmoothness, "", function(val)
-                state.AimSmoothness = val
-            end)
-            ctx.AddSlider(aimPage, "Jarak Maksimal Aimbot", 50, 600, state.AimMaxDistance, "m", function(val)
-                state.AimMaxDistance = val
-            end)
-        end
-
-        ctx.AddSectionHeader(aimPage, "Lingkaran FOV Aimbot")
-        ctx.AddToggle(aimPage, "Tampilkan Lingkaran FOV", "Tampilkan area tangkap bidikan di tengah layar", true, function(v)
-            state.FovVisible = v
-        end)
-
-        if ctx.AddSlider then
-            ctx.AddSlider(aimPage, "Ukuran Radius FOV", 30, 420, state.FovRadius, " px", function(val)
-                state.FovRadius = val
-            end)
-        end
-
-        addCycleSelector(aimPage, "Warna Lingkaran FOV", "Ganti warna garis lingkaran bidik", function()
-            return FOV_COLORS[state.FovColorIdx].Name
-        end, function(dir)
-            state.FovColorIdx = ((state.FovColorIdx - 1 + dir) % #FOV_COLORS) + 1
-        end)
-
-        ctx.AddSectionHeader(aimPage, "Filter & Kontrol Senjata")
-        ctx.AddToggle(aimPage, "Wall Check (Cek Dinding)", "Hanya mengunci musuh yang terlihat langsung", true, function(v)
-            state.WallCheck = v
-        end)
-        ctx.AddToggle(aimPage, "Team / Squad Check", "Abaikan rekan satu skuad agar tidak terkunci", true, function(v)
-            state.TeamCheck = v
-        end)
-        ctx.AddToggle(aimPage, "Prediksi Gerak Proyektil", "Kompensasi arah lari target jarak jauh", true, function(v)
-            state.PredictionEnabled = v
-        end)
-        ctx.AddToggle(aimPage, "No Recoil & No Spread", "Hilangkan hentakan senjata & perkecil sebaran peluru", false, function(v)
-            state.NoRecoilEnabled = v
-            applyNoRecoilPatch(v)
-            refreshAimBanner()
-        end)
-        ctx.AddToggle(aimPage, "Triggerbot (Auto-Fire)", "Tembak otomatis saat crosshair tepat mengenai musuh", false, function(v)
-            state.TriggerbotEnabled = v
-            refreshAimBanner()
-        end)
-
-        -- TAB 2: ESP & BOT
-        local espPage = ctx.CreateTab("ESP & Radar", "👁️", 2)
-        local _, espBanner = ctx.AddInfoBanner(espPage, "Pemindai Live Entity (Bot AI & Pemain Asli)")
-
-        local espTimer = 0
-        trackConn(RunService.Heartbeat:Connect(function(dt)
-            espTimer += dt
-            if espTimer >= 1.0 and espBanner then
-                espTimer = 0
-                local bots, plrs = 0, 0
-                for _, ent in ipairs(trackedEntities) do
-                    if not ent.IsTeammate then
-                        if ent.IsBot then bots += 1 else plrs += 1 end
+        for _, inst in ipairs(workspace:GetDescendants()) do
+            if inst:IsA("Model") and inst ~= myChar and not playerChars[inst] then
+                local hum = inst:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    local anchor = getModelAnchorPart(inst)
+                    if anchor then
+                        table.insert(cachedBotModels, inst)
+                    end
+                elseif Config.EspLoot then
+                    local nLower = inst.Name:lower()
+                    for _, kw in ipairs(LOOT_KEYWORDS) do
+                        if nLower:find(kw, 1, true) then
+                            local part = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart")
+                            if part then
+                                table.insert(cachedLootItems, { Instance = inst, Part = part, Name = inst.Name })
+                            end
+                            break
+                        end
                     end
                 end
-                espBanner.Text = string.format("Terdeteksi: %d Pemain Musuh • %d Bot AI", plrs, bots)
+            elseif Config.EspLoot and inst:IsA("Tool") and inst.Parent and not inst.Parent:FindFirstChildOfClass("Humanoid") then
+                local handle = inst:FindFirstChild("Handle") or inst:FindFirstChildWhichIsA("BasePart")
+                if handle then
+                    table.insert(cachedLootItems, { Instance = inst, Part = handle, Name = inst.Name })
+                end
             end
-        end))
+        end
+    end
 
-        ctx.AddSectionHeader(espPage, "Deteksi Entitas Tempur")
-        ctx.AddToggle(espPage, "ESP Bot AI (Oranye)", "Tampilkan posisi, kotak, HP, & Chams seluruh Bot AI", false, function(v)
-            state.BotEspEnabled = v
-        end)
-        ctx.AddToggle(espPage, "ESP Pemain Asli (Merah)", "Tampilkan posisi, kotak, HP, & Chams pemain musuh", false, function(v)
-            state.PlayerEspEnabled = v
-        end)
-        ctx.AddToggle(espPage, "ESP Loot, Crate & Kaos Kaki", "Tampilkan senjata lantai, peti suplai, & item event", false, function(v)
-            state.LootEspEnabled = v
-        end)
+    -- ======================================================
+    -- RENDERER ESP (DRAWING API + CHAMS EKSTERNAL AMAN)
+    -- ======================================================
+    local hasDrawing = (type(Drawing) == "table" or type(Drawing) == "function") and type(Drawing.new) == "function"
+    local espDrawings = {}
+    local lootDrawings = {}
+    local chamsByModel = {}
 
-        ctx.AddSectionHeader(espPage, "Komponen Visual ESP")
-        ctx.AddToggle(espPage, "Chams / Wallhack Glow", "Sorot siluet tubuh Bot & Pemain tembus dinding", true, function(v)
-            state.EspChams = v
-        end)
-        ctx.AddToggle(espPage, "Kotak ESP (2D Box)", "Kotak pembatas di sekeliling target", true, function(v)
-            state.EspBox = v
-        end)
-        ctx.AddToggle(espPage, "Bar HP (Health Bar)", "Indikator sisa darah target di samping kotak", true, function(v)
-            state.EspHealth = v
-        end)
-        ctx.AddToggle(espPage, "Label Nama [BOT] & Jarak", "Tampilkan tag [BOT] / Nama Pemain beserta jarak meter", true, function(v)
-            state.EspName = v
-            state.EspDistance = v
-        end)
-        ctx.AddToggle(espPage, "Garis Tracer (Snaplines)", "Tarik garis dari bawah layar menuju setiap target", false, function(v)
-            state.EspTracers = v
+    local chamsFolder = Instance.new("Folder")
+    chamsFolder.Name = "PK_ExternalChams"
+    if gameGui then
+        chamsFolder.Parent = gameGui
+    end
+
+    local fovCircle = nil
+    if hasDrawing then
+        pcall(function()
+            fovCircle = Drawing.new("Circle")
+            fovCircle.Thickness = 1.3
+            fovCircle.NumSides = 64
+            fovCircle.Filled = false
+            fovCircle.Transparency = 0.85
+            fovCircle.Color = Color3.fromRGB(0, 210, 255)
+            fovCircle.Visible = false
         end)
     end
 
-    if ctx and ctx.RegisterCleanup then
-        ctx.RegisterCleanup(function()
-            state.AimEnabled = false
-            state.BotEspEnabled = false
-            state.PlayerEspEnabled = false
-            state.LootEspEnabled = false
-            state.TriggerbotEnabled = false
-            if state.NoRecoilEnabled then
-                state.NoRecoilEnabled = false
-                applyNoRecoilPatch(false)
+    local function newDrawingObj(drawType)
+        if not hasDrawing then return nil end
+        local ok, obj = pcall(Drawing.new, drawType)
+        return ok and obj or nil
+    end
+
+    local function getOrCreateEntityDrawings(key)
+        local bundle = espDrawings[key]
+        if bundle then return bundle end
+
+        bundle = {
+            BoxOutline = newDrawingObj("Square"),
+            Box = newDrawingObj("Square"),
+            HealthBg = newDrawingObj("Square"),
+            HealthFill = newDrawingObj("Square"),
+            Tracer = newDrawingObj("Line"),
+            InfoText = newDrawingObj("Text"),
+        }
+
+        if bundle.BoxOutline then
+            bundle.BoxOutline.Thickness = 2.4
+            bundle.BoxOutline.Filled = false
+            bundle.BoxOutline.Color = Color3.new(0, 0, 0)
+            bundle.BoxOutline.Transparency = 0.8
+        end
+        if bundle.Box then
+            bundle.Box.Thickness = 1.2
+            bundle.Box.Filled = false
+            bundle.Box.Transparency = 1
+        end
+        if bundle.HealthBg then
+            bundle.HealthBg.Filled = true
+            bundle.HealthBg.Color = Color3.new(0, 0, 0)
+            bundle.HealthBg.Transparency = 0.75
+        end
+        if bundle.HealthFill then
+            bundle.HealthFill.Filled = true
+            bundle.HealthFill.Transparency = 1
+        end
+        if bundle.Tracer then
+            bundle.Tracer.Thickness = 1.2
+            bundle.Tracer.Transparency = 0.85
+        end
+        if bundle.InfoText then
+            bundle.InfoText.Size = 13
+            bundle.InfoText.Center = true
+            bundle.InfoText.Outline = true
+            bundle.InfoText.OutlineColor = Color3.new(0, 0, 0)
+            bundle.InfoText.Font = 2
+            bundle.InfoText.Transparency = 1
+        end
+
+        espDrawings[key] = bundle
+        return bundle
+    end
+
+    local function hideEntityDrawings(bundle)
+        if not bundle then return end
+        if bundle.BoxOutline then bundle.BoxOutline.Visible = false end
+        if bundle.Box then bundle.Box.Visible = false end
+        if bundle.HealthBg then bundle.HealthBg.Visible = false end
+        if bundle.HealthFill then bundle.HealthFill.Visible = false end
+        if bundle.Tracer then bundle.Tracer.Visible = false end
+        if bundle.InfoText then bundle.InfoText.Visible = false end
+    end
+
+    local function destroyEntityDrawings(key)
+        local bundle = espDrawings[key]
+        if not bundle then return end
+        for _, obj in pairs(bundle) do
+            pcall(function() obj:Remove() end)
+        end
+        espDrawings[key] = nil
+    end
+
+    local function syncChamsForModel(model, enabled, color)
+        local hl = chamsByModel[model]
+        if not enabled or not model or not model.Parent then
+            if hl then
+                pcall(function() hl:Destroy() end)
+                chamsByModel[model] = nil
             end
-            clearAllEsp()
-            if fovCircle then pcall(function() fovCircle:Remove() end) fovCircle = nil end
-            if fallbackFovGui then pcall(function() fallbackFovGui:Destroy() end) fallbackFovGui = nil end
-            for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+            return
+        end
+
+        if not hl or not hl.Parent then
+            hl = Instance.new("Highlight")
+            hl.Name = "PK_AdorneeHL"
+            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            hl.FillTransparency = 0.58
+            hl.OutlineTransparency = 0
+            hl.Parent = chamsFolder
+            chamsByModel[model] = hl
+        end
+
+        hl.Adornee = model
+        hl.FillColor = color
+        hl.OutlineColor = Color3.new(1, 1, 1)
+        hl.Enabled = true
+    end
+
+    -- ======================================================
+    -- SMOOTH AIMBOT + NO RECOIL
+    -- ======================================================
+    local function isAimingActive()
+        if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+            return true
+        end
+        -- Pada HP / Touch, aktif saat tombol tembak / sentuh layar ditekan
+        if UserInputService.TouchEnabled and #UserInputService:GetMouseButtonsPressed() > 0 then
+            return true
+        end
+        return false
+    end
+
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+    raycastParams.IgnoreWater = true
+
+    local function isTargetVisible(camOrigin, targetPart, targetChar)
+        if not Config.AimbotWallCheck then
+            return true
+        end
+        local myChar = player.Character
+        raycastParams.FilterDescendantsInstances = myChar and { myChar, targetChar } or { targetChar }
+        local dir = targetPart.Position - camOrigin
+        local result = workspace:Raycast(camOrigin, dir, raycastParams)
+        return result == nil
+    end
+
+    local function findBestAimbotTarget(cam)
+        local vpSize = cam.ViewportSize
+        local center = Vector2.new(vpSize.X * 0.5, vpSize.Y * 0.5)
+        local bestPart = nil
+        local bestDistPx = Config.AimbotFovRadius
+        local myChar = player.Character
+
+        local function evaluateCharacter(char)
+            if not char or char == myChar or not char.Parent then return end
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then return end
+
+            local aimPart = Config.AimbotHeadshot
+                and (char:FindFirstChild("Head") or getModelAnchorPart(char))
+                or (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or getModelAnchorPart(char))
+            if not aimPart then return end
+
+            local screenPos, onScreen = cam:WorldToViewportPoint(aimPart.Position)
+            if not onScreen or screenPos.Z <= 0 then return end
+
+            local distPx = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+            if distPx <= bestDistPx then
+                if isTargetVisible(cam.CFrame.Position, aimPart, char) then
+                    bestDistPx = distPx
+                    bestPart = aimPart
+                end
+            end
+        end
+
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= player and plr.Character then
+                evaluateCharacter(plr.Character)
+            end
+        end
+
+        if Config.AimbotIncludeBots then
+            for _, botModel in ipairs(cachedBotModels) do
+                evaluateCharacter(botModel)
+            end
+        end
+
+        return bestPart
+    end
+
+    local lastCamLookY = nil
+
+    -- ======================================================
+    -- LOOP UTAMA RENDERSTEPPED (ESP SNIPER, AIMBOT, KAMERA)
+    -- ======================================================
+    ctx.TrackConnection(RunService.RenderStepped:Connect(function(dt)
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+
+        local now = os.clock()
+        if (now - lastCacheScan) >= 1.1 then
+            lastCacheScan = now
+            scanWorkspaceEntities()
+        end
+
+        -- 1. Pertahankan WalkSpeed & Camera FOV / Zoom
+        local myChar = player.Character
+        local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+
+        if Config.RunEnabled and myHum and myHum.Health > 0 and myHum.WalkSpeed ~= Config.RunSpeed then
+            myHum.WalkSpeed = Config.RunSpeed
+        end
+
+        if Config.CustomFovEnabled and math.abs(cam.FieldOfView - Config.CustomFovValue) > 0.1 then
+            cam.FieldOfView = Config.CustomFovValue
+        end
+
+        if Config.FullbrightEnabled and Lighting.FogEnd < 50000 then
+            applyFullbrightState(true)
+        end
+
+        -- 2. Lingkaran FOV & Smooth Aimbot
+        local vpSize = cam.ViewportSize
+        if fovCircle then
+            fovCircle.Position = Vector2.new(vpSize.X * 0.5, vpSize.Y * 0.5)
+            fovCircle.Radius = Config.AimbotFovRadius
+            fovCircle.Visible = Config.AimbotEnabled and Config.AimbotShowFov
+        end
+
+        if Config.AimbotEnabled and isAimingActive() then
+            local targetPart = findBestAimbotTarget(cam)
+            if targetPart then
+                local goalCFrame = CFrame.lookAt(cam.CFrame.Position, targetPart.Position)
+                local alpha = math.clamp(1 / math.max(1, Config.AimbotSmoothness), 0.05, 1)
+                cam.CFrame = cam.CFrame:Lerp(goalCFrame, alpha)
+            end
+        end
+
+        -- 3. No Recoil (Meredam lonjakan pitch vertikal mendadak saat menembak)
+        if Config.NoRecoilEnabled and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+            local _, currentPitch, _ = cam.CFrame:ToEulerAnglesYXZ()
+            if lastCamLookY ~= nil then
+                local pitchJump = currentPitch - lastCamLookY
+                if pitchJump > 0.004 and pitchJump < 0.18 then
+                    cam.CFrame = cam.CFrame * CFrame.Angles(-pitchJump * 0.88, 0, 0)
+                end
+            end
+        end
+        local _, curPitchNow, _ = cam.CFrame:ToEulerAnglesYXZ()
+        lastCamLookY = curPitchNow
+
+        -- 4. Update ESP Pemain & Bot AI (Dengan Jarak Sniper 200 - 5000 Studs / Unlimited)
+        local activeKeys = {}
+        local activeModels = {}
+        local camPos = cam.CFrame.Position
+        local refOrigin = myRoot and myRoot.Position or camPos
+        local maxAllowedDist = Config.EspUnlimitedDist and math.huge or Config.EspMaxDistance
+
+        local function renderTargetEsp(key, char, displayName, isBot)
+            if not char or not char.Parent then return end
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then return end
+
+            local anchor = getModelAnchorPart(char)
+            if not anchor then return end
+
+            local distStuds = (refOrigin - anchor.Position).Magnitude
+            if distStuds > maxAllowedDist then
+                syncChamsForModel(char, false, Color3.new(1, 1, 1))
+                return
+            end
+
+            activeKeys[key] = true
+            activeModels[char] = true
+
+            local weaponName = getEquippedWeaponName(char)
+            local hasSniper = isSniperWeaponName(weaponName)
+            local isFarTarget = (distStuds >= 700)
+
+            -- Warna otomatis: Ungu/Kuning menyala untuk Sniper atau musuh jarak jauh agar mudah dikenali
+            local espColor
+            if hasSniper then
+                espColor = Color3.fromRGB(255, 65, 220) -- Magenta terang khusus Sniper
+            elseif isFarTarget and Config.EspFarAssist then
+                espColor = Color3.fromRGB(255, 195, 40) -- Emas terang untuk posisi jarak jauh
+            elseif isBot then
+                espColor = Color3.fromRGB(0, 225, 255)  -- Cyan untuk Bot AI
+            else
+                espColor = Color3.fromRGB(255, 75, 85)  -- Merah untuk Pemain
+            end
+
+            syncChamsForModel(char, Config.EspChams, espColor)
+
+            local bundle = getOrCreateEntityDrawings(key)
+            local screenPos, onScreen = cam:WorldToViewportPoint(anchor.Position)
+
+            if not onScreen or screenPos.Z <= 0 then
+                hideEntityDrawings(bundle)
+                return
+            end
+
+            -- Hitung proyeksi tinggi & lebar kotak dari atas kepala ke bawah kaki
+            local topWorld = anchor.Position + Vector3.new(0, 2.8, 0)
+            local botWorld = anchor.Position - Vector3.new(0, 3.0, 0)
+            local topScreen = cam:WorldToViewportPoint(topWorld)
+            local botScreen = cam:WorldToViewportPoint(botWorld)
+
+            local rawHeight = math.abs(botScreen.Y - topScreen.Y)
+            local rawWidth = rawHeight * 0.56
+
+            -- Anti-Hilang Jarak Jauh: Jaga ukuran kotak minimum agar sniper 2000+ studs tidak jadi 1 piksel
+            local minH = Config.EspFarAssist and 16 or 4
+            local minW = Config.EspFarAssist and 10 or 3
+            local boxH = math.max(rawHeight, minH)
+            local boxW = math.max(rawWidth, minW)
+
+            local boxX = screenPos.X - (boxW * 0.5)
+            local boxY = screenPos.Y - (boxH * 0.5)
+
+            -- Kotak 2D
+            if bundle.Box and bundle.BoxOutline then
+                bundle.BoxOutline.Visible = Config.EspBoxes
+                bundle.Box.Visible = Config.EspBoxes
+                if Config.EspBoxes then
+                    bundle.BoxOutline.Position = Vector2.new(boxX, boxY)
+                    bundle.BoxOutline.Size = Vector2.new(boxW, boxH)
+                    bundle.Box.Position = Vector2.new(boxX, boxY)
+                    bundle.Box.Size = Vector2.new(boxW, boxH)
+                    bundle.Box.Color = espColor
+                end
+            end
+
+            -- Health Bar
+            if bundle.HealthBg and bundle.HealthFill then
+                bundle.HealthBg.Visible = Config.EspHealth
+                bundle.HealthFill.Visible = Config.EspHealth
+                if Config.EspHealth then
+                    local hpRatio = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
+                    local barW = 3
+                    local barX = boxX - 5
+                    bundle.HealthBg.Position = Vector2.new(barX - 1, boxY - 1)
+                    bundle.HealthBg.Size = Vector2.new(barW + 2, boxH + 2)
+
+                    local fillH = math.max(1, boxH * hpRatio)
+                    bundle.HealthFill.Position = Vector2.new(barX, boxY + (boxH - fillH))
+                    bundle.HealthFill.Size = Vector2.new(barW, fillH)
+                    bundle.HealthFill.Color = Color3.fromRGB(
+                        math.floor(255 * (1 - hpRatio)),
+                        math.floor(230 * hpRatio),
+                        65
+                    )
+                end
+            end
+
+            -- Label Nama, Jarak & Senjata
+            if bundle.InfoText then
+                bundle.InfoText.Visible = Config.EspInfo
+                if Config.EspInfo then
+                    local distInt = math.floor(distStuds + 0.5)
+                    local tagPrefix = hasSniper and "[SNIPER] " or ((isFarTarget and Config.EspFarAssist) and "[JAUH] " or "")
+                    local weaponSuffix = (weaponName ~= "") and (" • " .. weaponName) or ""
+                    bundle.InfoText.Text = string.format("%s%s [%d studs]%s", tagPrefix, displayName, distInt, weaponSuffix)
+                    bundle.InfoText.Position = Vector2.new(screenPos.X, boxY - 16)
+                    bundle.InfoText.Color = espColor
+                end
+            end
+
+            -- Garis Tracer
+            if bundle.Tracer then
+                bundle.Tracer.Visible = Config.EspTracers
+                if Config.EspTracers then
+                    bundle.Tracer.From = Vector2.new(vpSize.X * 0.5, vpSize.Y)
+                    bundle.Tracer.To = Vector2.new(screenPos.X, boxY + boxH)
+                    bundle.Tracer.Color = espColor
+                end
+            end
+        end
+
+        if Config.EspPlayers then
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= player and plr.Character then
+                    renderTargetEsp("PLR_" .. tostring(plr.UserId), plr.Character, plr.Name, false)
+                end
+            end
+        end
+
+        if Config.EspBots then
+            for _, botModel in ipairs(cachedBotModels) do
+                if botModel and botModel.Parent then
+                    renderTargetEsp("BOT_" .. tostring(botModel), botModel, "[BOT] " .. botModel.Name, true)
+                end
+            end
+        end
+
+        -- Bersihkan ESP target yang sudah keluar jarak / mati
+        for key in pairs(espDrawings) do
+            if not activeKeys[key] then
+                destroyEntityDrawings(key)
+            end
+        end
+        for model in pairs(chamsByModel) do
+            if not activeModels[model] then
+                syncChamsForModel(model, false, Color3.new(1, 1, 1))
+            end
+        end
+
+        -- 5. ESP Loot / Supply Drop
+        local activeLootKeys = {}
+        if Config.EspLoot and hasDrawing then
+            for _, item in ipairs(cachedLootItems) do
+                local part = item.Part
+                if part and part.Parent then
+                    local dist = (refOrigin - part.Position).Magnitude
+                    if dist <= Config.EspLootMaxDist then
+                        local lKey = tostring(item.Instance)
+                        activeLootKeys[lKey] = true
+                        local lText = lootDrawings[lKey]
+                        if not lText then
+                            lText = newDrawingObj("Text")
+                            if lText then
+                                lText.Size = 12
+                                lText.Center = true
+                                lText.Outline = true
+                                lText.OutlineColor = Color3.new(0, 0, 0)
+                                lText.Color = Color3.fromRGB(85, 240, 145)
+                                lText.Font = 2
+                            end
+                            lootDrawings[lKey] = lText
+                        end
+                        if lText then
+                            local sp, onScr = cam:WorldToViewportPoint(part.Position)
+                            lText.Visible = onScr and sp.Z > 0
+                            if lText.Visible then
+                                lText.Position = Vector2.new(sp.X, sp.Y)
+                                lText.Text = string.format("[LOOT] %s (%dm)", item.Name, math.floor(dist + 0.5))
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        for lKey, lObj in pairs(lootDrawings) do
+            if not activeLootKeys[lKey] then
+                pcall(function() lObj:Remove() end)
+                lootDrawings[lKey] = nil
+            end
+        end
+    end))
+
+    -- ======================================================
+    -- CLEANUP SAAT JENDELA GAME DITUTUP / UNLOAD
+    -- ======================================================
+    if type(ctx.RegisterCleanup) == "function" then
+        ctx.RegisterCleanup(function()
+            stopDropFly()
+            restoreNoclipParts()
+            applyFullbrightState(false)
+
+            local char = player.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum then
+                hum.WalkSpeed = 16
+            end
+
+            local cam = workspace.CurrentCamera
+            if cam then
+                cam.FieldOfView = origCameraFov
+            end
+            player.CameraMaxZoomDistance = origMaxZoom
+
+            if fovCircle then
+                pcall(function() fovCircle:Remove() end)
+                fovCircle = nil
+            end
+
+            for key in pairs(espDrawings) do
+                destroyEntityDrawings(key)
+            end
+            for lKey, lObj in pairs(lootDrawings) do
+                pcall(function() lObj:Remove() end)
+                lootDrawings[lKey] = nil
+            end
+            for model in pairs(chamsByModel) do
+                syncChamsForModel(model, false, Color3.new(1, 1, 1))
+            end
+            if chamsFolder and chamsFolder.Parent then
+                chamsFolder:Destroy()
+            end
         end)
     end
 end
