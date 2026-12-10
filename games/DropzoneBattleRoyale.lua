@@ -1,12 +1,3 @@
-Bagian pengaturan **Ukuran Radius FOV** pada tab **`Aim Combat`** telah diperbarui menggunakan komponen *slider* interaktif dengan bar pengisi berwarna *cyan* dan tombol geser bulat putih sesuai tampilan referensi. Saat digeser menggunakan mouse maupun sentuhan layar (*touch*), ukuran lingkaran FOV di tengah layar akan langsung membesar atau mengecil secara *real-time* dari **`30 px`** hingga **`420 px`**.
-
----
-
-### Kode Lengkap `games/DropzoneBattleRoyale.lua` (Dengan Slider Radius FOV)
-
-Ganti seluruh isi file **`games/DropzoneBattleRoyale.lua`** di repositori GitHub Anda dengan kode berikut:
-
-```lua
 --[[
     ==========================================================
     PAPMA KEUH MODULE — DROPZONE BATTLE ROYALE (KOBALT)
@@ -1266,5 +1257,3 @@ return function(ctx)
         end)
     end
 end
-
-```
