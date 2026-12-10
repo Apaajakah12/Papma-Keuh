@@ -1,17 +1,18 @@
 --[[
     ==========================================================
     PAPMA KEUH HUB — COLLAPS-PAPMAKEUH.LUA (HP & PC SUPPORT)
-    1. Password Gate    : Wajib masukkan password (COLLAPS2026)
-    2. Security Safe    : Anti-Kick, Non-Yielding Remote Guard,
+1. Password Gate    : Wajib masukkan password (COLLAPS2026)
+2. Security Safe    : Anti-Kick, Non-Yielding Remote Guard,
                           Conditional Spoof, Safe Anti-Void
-    3. Topbar Minimalis : Tinggi 28px, judul "PAPMA KEUH" di tengah
-    4. Compact Bar      : Minimize ringkas (180x28) + konfirmasi tutup X
-    5. Kategori Umum    : WalkSpeed, Fly [F] (Support Analog HP & WASD PC),
+3. Topbar Minimalis : Tinggi 28px, judul "PAPMA KEUH" di tengah
+4. Compact Bar      : Minimize ringkas (180x28) + konfirmasi tutup X
+5. Kategori Umum    : WalkSpeed, Fly [F] (Support Analog HP & WASD PC),
                           High Infinite Jump + Tinggi Lompatan, Noclip
-    6. Kategori Player  : Pemain Online + Refresh, Search, Jarak (studs),
+6. Kategori Player  : Pemain Online + Refresh, Search, Jarak (studs),
                           Avatar 2 Baris, Segitiga (▼) Teleport, HUG & FLING
-    7. Kategori Game    : Status Mode, Salin ID Place Game, Pencarian A-Z + OK
-    8. Kategori Settings: Pengaturan Transparansi GUI (0% - 85%) & Hub
+7. Kategori Game    : Status Mode, Salin ID Place Game, Pencarian A-Z + OK,
+                          Jendela GUI Game Terpisah Mandiri untuk Semua Game
+8. Kategori Settings: Pengaturan Transparansi GUI (0% - 85%) & Hub
     ==========================================================
 ]]
 
@@ -41,7 +42,6 @@ local function installClientSecuritySafe()
             getgenv()._PK_SecuritySafeInstalled = true
         end
 
-        -- Hanya kata kunci spesifik anti-cheat (hindari kata umum seperti "flag" / "detect")
         local blockedRemoteKeywords = {
             "anticheat", "anti_cheat", "anti-cheat", "exploitlog",
             "cheatdetect", "violation", "banplayer", "kickplayer"
@@ -58,7 +58,6 @@ local function installClientSecuritySafe()
             return false
         end
 
-        -- 1. Blokir Kick & FireServer pelaporan anti-cheat (JANGAN sentuh InvokeServer agar matchmaking/spawn aman)
         if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
             local oldNamecall
             oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
@@ -74,7 +73,6 @@ local function installClientSecuritySafe()
                 return oldNamecall(self, ...)
             end)
 
-            -- 2. Spoof WalkSpeed & JumpPower hanya saat fitur Speed/Jump benar-benar diaktifkan
             local oldIndex
             oldIndex = hookmetamethod(game, "__index", function(self, key)
                 if not checkcaller() and (ActiveMovementGuards.Speed or ActiveMovementGuards.Jump) then
@@ -95,7 +93,6 @@ local function installClientSecuritySafe()
             end)
         end
 
-        -- 3. Blokir pemanggilan langsung fungsi player.Kick
         if type(hookfunction) == "function" and type(player.Kick) == "function" then
             local oldKick
             oldKick = hookfunction(player.Kick, function(self, ...)
@@ -116,11 +113,18 @@ local REPO_BASE_URL = "https://raw.githubusercontent.com/Apaajakah12/Papma-Keuh/
 
 local GATE_GUI_NAME = "PapmaKeuhPasswordGate"
 local HUB_GUI_NAME  = "PapmaKeuhModern"
+local GAME_GUI_NAME = "PK_DedicatedGameGui"
 
 local EXPANDED_SIZE  = UDim2.new(0, 510, 0, 340)
 local MINIMIZED_SIZE = UDim2.new(0, 180, 0, 28)
 
 local function destroyGuiByName(name)
+    pcall(function()
+        if type(gethui) == "function" then
+            local h = gethui()
+            if h and h:FindFirstChild(name) then h[name]:Destroy() end
+        end
+    end)
     pcall(function()
         if CoreGui:FindFirstChild(name) then CoreGui[name]:Destroy() end
     end)
@@ -132,6 +136,7 @@ end
 
 destroyGuiByName(GATE_GUI_NAME)
 destroyGuiByName(HUB_GUI_NAME)
+destroyGuiByName(GAME_GUI_NAME)
 
 -- ======================================================
 -- KATALOG GAME (OTOMATIS DIURUTKAN A - Z)
@@ -146,7 +151,7 @@ local GAME_CATALOG = {
         Aliases = { "Kobalt", "97410220632721", "116409709288055" },
         File = "games/DropzoneBattleRoyale.lua",
     },
-     {
+    {
         Name = "Pixel Zombie Shooter",
         Aliases = { "133429828096108", "134888121143501" },
         File = "games/PixelZombieShooter.lua",
@@ -179,6 +184,14 @@ local Theme = {
     Danger      = Color3.fromRGB(235, 75, 85),
     Warning     = Color3.fromRGB(245, 175, 55),
     FlingAccent = Color3.fromRGB(185, 65, 230),
+
+    -- Alias kompatibilitas untuk semua modul game
+    Bg          = Color3.fromRGB(13, 17, 23),
+    Sidebar     = Color3.fromRGB(17, 22, 30),
+    Header      = Color3.fromRGB(17, 22, 30),
+    Card        = Color3.fromRGB(22, 28, 38),
+    Text        = Color3.fromRGB(240, 244, 250),
+    SubText     = Color3.fromRGB(145, 160, 180),
 }
 
 local function makeDraggable(handle, target)
@@ -232,6 +245,7 @@ end
 -- ======================================================
 local function launchGeneralHub()
     destroyGuiByName(HUB_GUI_NAME)
+    destroyGuiByName(GAME_GUI_NAME)
 
     local Utils = {}
 
@@ -262,7 +276,7 @@ local function launchGeneralHub()
         end
     end
 
-   local cachedMobileFireBtn = nil
+    local cachedMobileFireBtn = nil
 
     local function findMobileFireButton()
         if cachedMobileFireBtn and cachedMobileFireBtn.Parent and cachedMobileFireBtn.Visible then
@@ -342,6 +356,7 @@ local function launchGeneralHub()
             pcall(mouse1click)
         end
     end
+
     local screenGui = Instance.new("ScreenGui")
     screenGui.Name = HUB_GUI_NAME
     screenGui.ResetOnSpawn = false
@@ -368,6 +383,7 @@ local function launchGeneralHub()
     local guiTransparencyPct = 0
     local baseBgTrans = setmetatable({}, { __mode = "k" })
     local baseStrokeTrans = setmetatable({}, { __mode = "k" })
+    local activeGameFrameRef = nil
 
     local function syncObjectTransparency(inst)
         if not inst or not inst.Parent then return end
@@ -396,6 +412,12 @@ local function launchGeneralHub()
         syncObjectTransparency(mainFrame)
         for _, desc in ipairs(mainFrame:GetDescendants()) do
             syncObjectTransparency(desc)
+        end
+        if activeGameFrameRef and activeGameFrameRef.Parent then
+            syncObjectTransparency(activeGameFrameRef)
+            for _, desc in ipairs(activeGameFrameRef:GetDescendants()) do
+                syncObjectTransparency(desc)
+            end
         end
     end
 
@@ -515,10 +537,11 @@ local function launchGeneralHub()
     -- ======================================================
     local tabs = {}
     local activeTabName = nil
-    local moduleTabs = {}
     local globalConnections = {}
     local moduleConnections = {}
     local moduleCleanups = {}
+    local activeGameGui = nil
+    local customFlyToggleFn = nil
 
     local function trackGlobalConn(conn)
         if conn then table.insert(globalConnections, conn) end
@@ -538,7 +561,7 @@ local function launchGeneralHub()
         end
     end
 
-    local function createTabInternal(name, icon, order, isModuleTab)
+    local function createTabInternal(name, icon, order)
         if tabs[name] then
             return tabs[name].Page
         end
@@ -583,9 +606,6 @@ local function launchGeneralHub()
         pad.PaddingBottom = UDim.new(0, 6)
 
         tabs[name] = { Button = btn, Page = page, Indicator = indicator }
-        if isModuleTab then
-            table.insert(moduleTabs, name)
-        end
 
         btn.MouseButton1Click:Connect(function()
             selectTab(name)
@@ -829,10 +849,14 @@ local function launchGeneralHub()
         return btn, dLbl, card
     end
 
+    local function AddButtonCompat(page, title, desc, callback)
+        return AddActionButton(page, title, desc, "RUN", Theme.AccentDark, callback)
+    end
+
     -- ======================================================
     -- TAB 1: UMUM (GERAK UNIVERSAL HP & PC + HIGH INFINITE JUMP)
     -- ======================================================
-    local umumPage = createTabInternal("Umum", "🌐", 1, false)
+    local umumPage = createTabInternal("Umum", "🌐", 1)
     local generalElements = {}
     local generalSpeedEnabled = false
     local generalWalkSpeed = 24
@@ -842,7 +866,6 @@ local function launchGeneralHub()
     local generalInfJump = false
     local generalJumpPower = 95
     local generalNoclip = false
-    local customFlyToggleFn = nil
 
     local lastGroundedCFrame = nil
     local lastTrackedAirCFrame = nil
@@ -897,7 +920,6 @@ local function launchGeneralHub()
                 dir -= Vector3.new(0, 1, 0)
             end
 
-            -- Dukungan analog sentuh HP saat terbang
             if dir.Magnitude == 0 and hum.MoveDirection.Magnitude > 0.05 then
                 local moveFlat = hum.MoveDirection
                 local camRight = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
@@ -918,6 +940,25 @@ local function launchGeneralHub()
             root.AssemblyAngularVelocity = Vector3.zero
             lastTrackedAirCFrame = root.CFrame
         end)
+    end
+
+    local function disableActiveGeneralMovements()
+        if generalSpeedEnabled then
+            local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+            if hum then hum.WalkSpeed = 16 end
+        end
+        if generalNoclip and player.Character then
+            for _, p in ipairs(player.Character:GetDescendants()) do
+                if p:IsA("BasePart") then p.CanCollide = true end
+            end
+        end
+        generalSpeedEnabled = false
+        ActiveMovementGuards.Speed = false
+        generalInfJump = false
+        ActiveMovementGuards.Jump = false
+        jumpBoostFramesLeft = 0
+        generalNoclip = false
+        stopGeneralFly()
     end
 
     local function buildGeneralUmumUI()
@@ -983,32 +1024,12 @@ local function launchGeneralHub()
         registerGeneralElement(noclipCard)
     end
 
-    local function clearGeneralUmumElements(showModuleNotice)
-        if generalSpeedEnabled then
-            local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-            if hum then hum.WalkSpeed = 16 end
-        end
-        if generalNoclip and player.Character then
-            for _, p in ipairs(player.Character:GetDescendants()) do
-                if p:IsA("BasePart") then p.CanCollide = true end
-            end
-        end
-        generalSpeedEnabled = false
-        ActiveMovementGuards.Speed = false
-        generalInfJump = false
-        ActiveMovementGuards.Jump = false
-        jumpBoostFramesLeft = 0
-        generalNoclip = false
-        stopGeneralFly()
+    local function clearGeneralUmumElements()
+        disableActiveGeneralMovements()
         for _, inst in ipairs(generalElements) do
             if inst and inst.Parent then inst:Destroy() end
         end
         table.clear(generalElements)
-
-        if showModuleNotice then
-            local noticeCard = AddInfoBanner(umumPage, "Gerak umum dinonaktifkan sementara karena modul game aktif memiliki kontrol karakter khusus.", Theme.Warning, Theme.Warning)
-            registerGeneralElement(noticeCard)
-        end
     end
 
     buildGeneralUmumUI()
@@ -1053,7 +1074,6 @@ local function launchGeneralHub()
     trackGlobalConn(UserInputService.JumpRequest:Connect(triggerHighAirJump))
 
     trackGlobalConn(RunService.Heartbeat:Connect(function()
-        -- Jangan sentuh fisika/posisi karakter sama sekali bila fitur gerak tidak aktif (aman untuk Hangar/Lobby)
         if not generalInfJump and not generalFlyEnabled and hugTargetPlayer == nil and flingTargetPlayer == nil then
             lastTrackedAirCFrame = nil
             jumpBoostFramesLeft = 0
@@ -1132,7 +1152,12 @@ local function launchGeneralHub()
     trackGlobalConn(UserInputService.InputBegan:Connect(function(input, gp)
         if gp then return end
         if input.KeyCode == Enum.KeyCode.RightShift then
-            mainFrame.Visible = not mainFrame.Visible
+            if activeGameGui and activeGameGui.Parent and not screenGui.Enabled then
+                activeGameGui.Enabled = not activeGameGui.Enabled
+            else
+                screenGui.Enabled = true
+                mainFrame.Visible = not mainFrame.Visible
+            end
         elseif input.KeyCode == Enum.KeyCode.F then
             if type(customFlyToggleFn) == "function" then
                 customFlyToggleFn()
@@ -1145,7 +1170,7 @@ local function launchGeneralHub()
     -- ======================================================
     -- TAB 2: PLAYER (COMPACT HEADER, STUDS, SEGITIGA TELEPORT, HUG & FLING)
     -- ======================================================
-    local playerPage = createTabInternal("Player", "👤", 2, false)
+    local playerPage = createTabInternal("Player", "👤", 2)
 
     local onlineHeaderCard = Instance.new("Frame", playerPage)
     onlineHeaderCard.Size = UDim2.new(1, 0, 0, 26)
@@ -1752,7 +1777,7 @@ local function launchGeneralHub()
         distAcc += dt
         if distAcc < 0.35 then return end
         distAcc = 0
-        if not mainFrame.Visible or isMinimized or activeTabName ~= "Player" then
+        if not screenGui.Enabled or not mainFrame.Visible or isMinimized or activeTabName ~= "Player" then
             return
         end
         for _, item in ipairs(trackedPlayerRows) do
@@ -1765,9 +1790,10 @@ local function launchGeneralHub()
     end))
 
     -- ======================================================
-    -- PEMUAT MODUL GAME (HANYA BERJALAN SAAT TOMBOL OK DIKLIK)
+    -- PEMUAT MODUL GAME (JENDELA GUI GAME TERPISAH MANDIRI)
     -- ======================================================
     local activeGameBannerLbl = nil
+    local reopenGameCardRef = nil
 
     local function unloadCurrentGameModule()
         for _, fn in ipairs(moduleCleanups) do
@@ -1782,21 +1808,275 @@ local function launchGeneralHub()
         end
         table.clear(moduleConnections)
 
-        for _, tName in ipairs(moduleTabs) do
-            local tData = tabs[tName]
-            if tData then
-                if tData.Button and tData.Button.Parent then tData.Button:Destroy() end
-                if tData.Page and tData.Page.Parent then tData.Page:Destroy() end
-                tabs[tName] = nil
-            end
+        if activeGameGui and activeGameGui.Parent then
+            pcall(function() activeGameGui:Destroy() end)
         end
-        table.clear(moduleTabs)
+        activeGameGui = nil
+        activeGameFrameRef = nil
         customFlyToggleFn = nil
+
+        if reopenGameCardRef then
+            reopenGameCardRef.Visible = false
+        end
 
         if activeGameBannerLbl then
             activeGameBannerLbl.TextColor3 = Theme.TextMuted
             activeGameBannerLbl.Text = "Status Aktif: Mode Umum (Belum ada game dipilih)"
         end
+    end
+
+    local function buildDedicatedGameWindow(gameTitle)
+        destroyGuiByName(GAME_GUI_NAME)
+
+        local gameGui = Instance.new("ScreenGui")
+        gameGui.Name = GAME_GUI_NAME
+        gameGui.ResetOnSpawn = false
+        gameGui.IgnoreGuiInset = true
+        gameGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        local okG = pcall(function()
+            if type(gethui) == "function" then
+                gameGui.Parent = gethui()
+            else
+                gameGui.Parent = CoreGui
+            end
+        end)
+        if not okG or not gameGui.Parent then
+            gameGui.Parent = player:WaitForChild("PlayerGui")
+        end
+
+        activeGameGui = gameGui
+
+        local gExpandedSize = UDim2.new(0, 560, 0, 370)
+        local gMinimizedSize = UDim2.new(0, 240, 0, 28)
+
+        local gFrame = Instance.new("Frame", gameGui)
+        gFrame.Name = "GameMainWindow"
+        gFrame.Size = gExpandedSize
+        gFrame.Position = UDim2.new(0.5, -280, 0.5, -185)
+        gFrame.BackgroundColor3 = Theme.BgMain
+        gFrame.BorderSizePixel = 0
+        gFrame.Active = true
+        Instance.new("UICorner", gFrame).CornerRadius = UDim.new(0, 9)
+        local gStroke = Instance.new("UIStroke", gFrame)
+        gStroke.Color = Theme.AccentDark
+        gStroke.Thickness = 1.1
+
+        activeGameFrameRef = gFrame
+        syncObjectTransparency(gFrame)
+
+        gFrame.DescendantAdded:Connect(function(desc)
+            task.defer(function()
+                if desc and desc.Parent then
+                    syncObjectTransparency(desc)
+                end
+            end)
+        end)
+
+        -- Topbar Jendela Game Terpisah
+        local gTopBar = Instance.new("Frame", gFrame)
+        gTopBar.Size = UDim2.new(1, 0, 0, 28)
+        gTopBar.BackgroundColor3 = Theme.BgSidebar
+        gTopBar.BorderSizePixel = 0
+        Instance.new("UICorner", gTopBar).CornerRadius = UDim.new(0, 9)
+        makeDraggable(gTopBar, gFrame)
+
+        local gDivider = Instance.new("Frame", gTopBar)
+        gDivider.Position = UDim2.new(0, 0, 1, -1)
+        gDivider.Size = UDim2.new(1, 0, 0, 1)
+        gDivider.BackgroundColor3 = Theme.Border
+        gDivider.BorderSizePixel = 0
+
+        local gBadge = Instance.new("TextLabel", gTopBar)
+        gBadge.Position = UDim2.new(0, 8, 0.5, -8)
+        gBadge.Size = UDim2.new(0, 42, 0, 16)
+        gBadge.BackgroundColor3 = Theme.AccentDark
+        gBadge.Text = "GAME"
+        gBadge.TextColor3 = Color3.new(1, 1, 1)
+        gBadge.Font = Enum.Font.GothamBlack
+        gBadge.TextSize = 8.5
+        Instance.new("UICorner", gBadge).CornerRadius = UDim.new(0, 4)
+
+        local gTitleLbl = Instance.new("TextLabel", gTopBar)
+        gTitleLbl.Position = UDim2.new(0, 56, 0, 0)
+        gTitleLbl.Size = UDim2.new(1, -196, 1, 0)
+        gTitleLbl.BackgroundTransparency = 1
+        gTitleLbl.Text = string.upper(tostring(gameTitle or "GAME MODULE"))
+        gTitleLbl.TextColor3 = Theme.TextPrimary
+        gTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+        gTitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+        gTitleLbl.Font = Enum.Font.GothamBlack
+        gTitleLbl.TextSize = 10.5
+
+        -- Tombol Kembali ke Hub Umum
+        local backHubBtn = Instance.new("TextButton", gTopBar)
+        backHubBtn.Position = UDim2.new(1, -134, 0.5, -9)
+        backHubBtn.Size = UDim2.new(0, 78, 0, 18)
+        backHubBtn.BackgroundColor3 = Theme.AccentDark
+        backHubBtn.Text = "← HUB UMUM"
+        backHubBtn.TextColor3 = Color3.new(1, 1, 1)
+        backHubBtn.Font = Enum.Font.GothamBlack
+        backHubBtn.TextSize = 8.4
+        Instance.new("UICorner", backHubBtn).CornerRadius = UDim.new(0, 4)
+
+        local gMinBtn = Instance.new("TextButton", gTopBar)
+        gMinBtn.Position = UDim2.new(1, -50, 0.5, -9)
+        gMinBtn.Size = UDim2.new(0, 20, 0, 18)
+        gMinBtn.BackgroundColor3 = Theme.BgInput
+        gMinBtn.Text = "-"
+        gMinBtn.TextColor3 = Theme.TextPrimary
+        gMinBtn.Font = Enum.Font.GothamBold
+        gMinBtn.TextSize = 11
+        Instance.new("UICorner", gMinBtn).CornerRadius = UDim.new(0, 4)
+
+        local gCloseBtn = Instance.new("TextButton", gTopBar)
+        gCloseBtn.Position = UDim2.new(1, -26, 0.5, -9)
+        gCloseBtn.Size = UDim2.new(0, 20, 0, 18)
+        gCloseBtn.BackgroundColor3 = Theme.Danger
+        gCloseBtn.Text = "X"
+        gCloseBtn.TextColor3 = Color3.new(1, 1, 1)
+        gCloseBtn.Font = Enum.Font.GothamBlack
+        gCloseBtn.TextSize = 9.5
+        Instance.new("UICorner", gCloseBtn).CornerRadius = UDim.new(0, 4)
+
+        local gBody = Instance.new("Frame", gFrame)
+        gBody.Position = UDim2.new(0, 0, 0, 30)
+        gBody.Size = UDim2.new(1, 0, 1, -30)
+        gBody.BackgroundTransparency = 1
+
+        local gMinimized = false
+        gMinBtn.MouseButton1Click:Connect(function()
+            gMinimized = not gMinimized
+            gBody.Visible = not gMinimized
+            gDivider.Visible = not gMinimized
+            backHubBtn.Visible = not gMinimized
+            gFrame.Size = gMinimized and gMinimizedSize or gExpandedSize
+            gMinBtn.Text = gMinimized and "+" or "-"
+            gTitleLbl.Size = gMinimized and UDim2.new(1, -116, 1, 0) or UDim2.new(1, -196, 1, 0)
+        end)
+
+        backHubBtn.MouseButton1Click:Connect(function()
+            gameGui.Enabled = false
+            screenGui.Enabled = true
+            mainFrame.Visible = true
+            if reopenGameCardRef then
+                reopenGameCardRef.Visible = true
+            end
+        end)
+
+        gCloseBtn.MouseButton1Click:Connect(function()
+            unloadCurrentGameModule()
+            buildGeneralUmumUI()
+            screenGui.Enabled = true
+            mainFrame.Visible = true
+            selectTab("Game")
+        end)
+
+        -- Sidebar Khusus Game
+        local gSidebar = Instance.new("Frame", gBody)
+        gSidebar.Position = UDim2.new(0, 8, 0, 6)
+        gSidebar.Size = UDim2.new(0, 130, 1, -12)
+        gSidebar.BackgroundColor3 = Theme.BgSidebar
+        gSidebar.BorderSizePixel = 0
+        Instance.new("UICorner", gSidebar).CornerRadius = UDim.new(0, 8)
+        local gSideStroke = Instance.new("UIStroke", gSidebar)
+        gSideStroke.Color = Theme.Border
+        gSideStroke.Thickness = 0.8
+
+        local gSideBtnHolder = Instance.new("Frame", gSidebar)
+        gSideBtnHolder.Position = UDim2.new(0, 6, 0, 7)
+        gSideBtnHolder.Size = UDim2.new(1, -12, 1, -42)
+        gSideBtnHolder.BackgroundTransparency = 1
+
+        local gSideList = Instance.new("UIListLayout", gSideBtnHolder)
+        gSideList.Padding = UDim.new(0, 5)
+        gSideList.SortOrder = Enum.SortOrder.LayoutOrder
+
+        local gHintLbl = Instance.new("TextLabel", gSidebar)
+        gHintLbl.Position = UDim2.new(0, 6, 1, -30)
+        gHintLbl.Size = UDim2.new(1, -12, 0, 24)
+        gHintLbl.BackgroundTransparency = 1
+        gHintLbl.Text = "[RShift] Hide/Show\nGUI Game Mandiri"
+        gHintLbl.TextColor3 = Theme.TextMuted
+        gHintLbl.Font = Enum.Font.Gotham
+        gHintLbl.TextSize = 8.4
+
+        local gContentHolder = Instance.new("Frame", gBody)
+        gContentHolder.Position = UDim2.new(0, 144, 0, 6)
+        gContentHolder.Size = UDim2.new(1, -152, 1, -12)
+        gContentHolder.BackgroundTransparency = 1
+
+        local gTabs = {}
+        local gActiveTab = nil
+
+        local function selectGameTab(name)
+            gActiveTab = name
+            for tName, tData in pairs(gTabs) do
+                local isSel = (tName == name)
+                tData.Page.Visible = isSel
+                tData.Button.BackgroundColor3 = isSel and Theme.BgInput or Theme.BgCard
+                tData.Button.TextColor3 = isSel and Theme.TextPrimary or Theme.TextMuted
+                tData.Indicator.Visible = isSel
+                syncObjectTransparency(tData.Button)
+                syncObjectTransparency(tData.Indicator)
+            end
+        end
+
+        local function createGameTab(name, icon, order)
+            if gTabs[name] then
+                return gTabs[name].Page
+            end
+
+            local btn = Instance.new("TextButton", gSideBtnHolder)
+            btn.Size = UDim2.new(1, 0, 0, 28)
+            btn.BackgroundColor3 = Theme.BgCard
+            btn.Text = string.format("   %s  %s", icon or "•", name)
+            btn.TextColor3 = Theme.TextMuted
+            btn.TextXAlignment = Enum.TextXAlignment.Left
+            btn.Font = Enum.Font.GothamBold
+            btn.TextSize = 10
+            btn.LayoutOrder = order or 10
+            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+            local indicator = Instance.new("Frame", btn)
+            indicator.Position = UDim2.new(0, 0, 0.18, 0)
+            indicator.Size = UDim2.new(0, 3, 0.64, 0)
+            indicator.BackgroundColor3 = Theme.Accent
+            indicator.BorderSizePixel = 0
+            indicator.Visible = false
+            Instance.new("UICorner", indicator).CornerRadius = UDim.new(1, 0)
+
+            local page = Instance.new("ScrollingFrame", gContentHolder)
+            page.Size = UDim2.new(1, 0, 1, 0)
+            page.BackgroundTransparency = 1
+            page.BorderSizePixel = 0
+            page.ScrollBarThickness = 3
+            page.ScrollBarImageColor3 = Theme.Accent
+            page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            page.CanvasSize = UDim2.new(0, 0, 0, 0)
+            page.Visible = false
+
+            local layout = Instance.new("UIListLayout", page)
+            layout.Padding = UDim.new(0, 6)
+            layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+            local pad = Instance.new("UIPadding", page)
+            pad.PaddingTop = UDim.new(0, 2)
+            pad.PaddingLeft = UDim.new(0, 2)
+            pad.PaddingRight = UDim.new(0, 5)
+            pad.PaddingBottom = UDim.new(0, 6)
+
+            gTabs[name] = { Button = btn, Page = page, Indicator = indicator }
+            btn.MouseButton1Click:Connect(function()
+                selectGameTab(name)
+            end)
+
+            if not gActiveTab then
+                selectGameTab(name)
+            end
+            return page
+        end
+
+        return gameGui, createGameTab
     end
 
     local function loadGameModule(gameEntry, statusCallback)
@@ -1835,13 +2115,16 @@ local function launchGeneralHub()
             return
         end
 
+        -- Bangun jendela GUI baru terpisah khusus game ini
+        local gameGui, createGameTab = buildDedicatedGameWindow(gameEntry.Name)
+
         local profileState = { IncludeBasic = true }
         local profileProxy = setmetatable({}, {
             __index = profileState,
             __newindex = function(_, k, v)
                 profileState[k] = v
                 if k == "IncludeBasic" and v == false then
-                    clearGeneralUmumElements(true)
+                    disableActiveGeneralMovements()
                 end
             end
         })
@@ -1852,15 +2135,17 @@ local function launchGeneralHub()
             Profile = profileProxy,
             Theme = Theme,
             Utils = Utils,
+            ScreenGui = gameGui,
             UmumPage = umumPage,
             PlayerPage = playerPage,
             CreateTab = function(name, icon, order)
-                return createTabInternal(name, icon, order, true)
+                return createGameTab(name, icon, order)
             end,
             AddSectionHeader = AddSectionHeader,
             AddToggle = AddToggle,
             AddSlider = AddSlider,
             AddActionButton = AddActionButton,
+            AddButton = AddButtonCompat,
             AddInfoBanner = AddInfoBanner,
             TrackConnection = function(conn)
                 if conn then table.insert(moduleConnections, conn) end
@@ -1878,6 +2163,7 @@ local function launchGeneralHub()
 
         local okInit, initErr = pcall(moduleFactory, ctx)
         if not okInit then
+            unloadCurrentGameModule()
             if statusCallback then
                 statusCallback("Gagal menjalankan modul: " .. tostring(initErr), Theme.Danger)
             end
@@ -1886,28 +2172,39 @@ local function launchGeneralHub()
 
         if activeGameBannerLbl then
             activeGameBannerLbl.TextColor3 = Theme.Success
-            activeGameBannerLbl.Text = "Status Aktif: " .. gameEntry.Name
+            activeGameBannerLbl.Text = "Status Aktif: " .. gameEntry.Name .. " (GUI Terpisah)"
         end
 
         if statusCallback then
-            statusCallback("Aktif: " .. gameEntry.Name .. " • Masuk otomatis!", Theme.Success)
+            statusCallback("Aktif: " .. gameEntry.Name .. " • Membuka GUI Game!", Theme.Success)
         end
 
-        if #moduleTabs > 0 then
-            selectTab(moduleTabs[1])
-        else
-            selectTab("Umum")
+        if reopenGameCardRef then
+            reopenGameCardRef.Visible = true
         end
+
+        -- Sembunyikan GUI Umum dan tampilkan GUI Game mandiri
+        screenGui.Enabled = false
+        gameGui.Enabled = true
     end
 
     -- ======================================================
     -- TAB 3: GAME (STATUS, SALIN PLACE ID, SEARCH A-Z + OK)
     -- ======================================================
-    local gamePage = createTabInternal("Game", "🎮", 3, false)
+    local gamePage = createTabInternal("Game", "🎮", 3)
 
     AddSectionHeader(gamePage, "Status Mode")
     local _, statusBannerLbl = AddInfoBanner(gamePage, "Status Aktif: Mode Umum (Belum ada game dipilih)", Theme.AccentDark, Theme.TextMuted)
     activeGameBannerLbl = statusBannerLbl
+
+    local _, _, reopenCard = AddActionButton(gamePage, "GUI Game Sedang Berjalan", "Buka kembali jendela GUI game yang sedang aktif", "BUKA GUI", Theme.Success, function()
+        if activeGameGui and activeGameGui.Parent then
+            screenGui.Enabled = false
+            activeGameGui.Enabled = true
+        end
+    end)
+    reopenCard.Visible = false
+    reopenGameCardRef = reopenCard
 
     AddSectionHeader(gamePage, "ID Place Game")
     local placeIdCard = Instance.new("Frame", gamePage)
@@ -2157,7 +2454,7 @@ local function launchGeneralHub()
         stopHug()
         stopFling(false)
         unloadCurrentGameModule()
-        clearGeneralUmumElements(false)
+        clearGeneralUmumElements()
         for _, conn in ipairs(globalConnections) do
             if conn and conn.Connected then pcall(function() conn:Disconnect() end) end
         end
@@ -2251,7 +2548,7 @@ local function launchGeneralHub()
     -- ======================================================
     -- TAB SETTINGS (TRANSPARANSI GUI & PENGATURAN HUB • ORDER 90)
     -- ======================================================
-    local settingsPage = createTabInternal("Settings", "⚙", 90, false)
+    local settingsPage = createTabInternal("Settings", "⚙", 90)
 
     AddSectionHeader(settingsPage, "Tampilan GUI")
     AddSlider(settingsPage, "Transparansi GUI", 0, 85, 0, "%", function(val)
@@ -2279,18 +2576,17 @@ local function launchGeneralHub()
     -- ======================================================
     -- TAB INFO (MURNI INFORMASI & PANDUAN • ORDER 99)
     -- ======================================================
-    local infoPage = createTabInternal("Info", "ℹ", 99, false)
+    local infoPage = createTabInternal("Info", "ℹ", 99)
 
     AddSectionHeader(infoPage, "Informasi Hub")
     AddInfoBanner(infoPage, "Papma Keuh Hub (HP & PC) • Dilengkapi Security Safe Bypass (Anti-Kick, Non-Yielding Remote Guard, Conditional Spoof & Safe Anti-Void).", Theme.AccentDark, Theme.TextPrimary)
 
     AddSectionHeader(infoPage, "Panduan Penggunaan")
-    AddInfoBanner(infoPage, "1. Tab Umum: High Infinite Jump (atur Tinggi Lompatan 50-160), WalkSpeed, Fly (HP Analog & PC WASD), Noclip.\n2. Tab Player: Jarak (studs), Teleport, HUG, dan FLING untuk melontarkan pemain.\n3. Tab Game: Salin Place ID server, pencarian game A-Z + tekan OK untuk memuat.", Theme.Border, Theme.TextMuted)
+    AddInfoBanner(infoPage, "1. Tab Umum: High Infinite Jump (atur Tinggi Lompatan 50-160), WalkSpeed, Fly (HP Analog & PC WASD), Noclip.\n2. Tab Player: Jarak (studs), Teleport, HUG, dan FLING untuk melontarkan pemain.\n3. Tab Game: Salin Place ID server, pencarian game A-Z + tekan OK untuk membuka jendela GUI game terpisah.", Theme.Border, Theme.TextMuted)
 
     AddSectionHeader(infoPage, "Pintasan Keyboard")
     AddInfoBanner(infoPage, "[RightShift] : Sembunyikan atau tampilkan GUI\n[F] : Aktifkan / matikan mode terbang", Theme.Border, Theme.TextMuted)
 
-    -- Awal masuk pada Tab Umum
     selectTab("Umum")
 end
 
