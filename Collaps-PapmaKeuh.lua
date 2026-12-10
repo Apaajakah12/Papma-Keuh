@@ -6,7 +6,7 @@
                           Conditional Spoof, Safe Anti-Void
 3. Topbar Minimalis : Tinggi 28px, judul "PAPMA KEUH" di tengah
 4. Compact Bar      : Minimize ringkas (180x28) + konfirmasi tutup X
-5. Kategori Umum    : WalkSpeed, Fly [F] (Support Analog HP & WASD PC),
+5. Kategori Umum    : WalkSpeed, Fly [Custom Keybind + Real-Time GUI],
                           High Infinite Jump + Tinggi Lompatan, Noclip
 6. Kategori Player  : Pemain Online + Refresh, Search, Jarak (studs),
                           Avatar 2 Baris, Segitiga (▼) Teleport, HUG & FLING
@@ -193,6 +193,43 @@ local Theme = {
     Text        = Color3.fromRGB(240, 244, 250),
     SubText     = Color3.fromRGB(145, 160, 180),
 }
+
+local SHORT_KEY_NAMES = {
+    LeftControl = "LCtrl",
+    RightControl = "RCtrl",
+    LeftShift = "LShift",
+    RightShift = "RShift",
+    LeftAlt = "LAlt",
+    RightAlt = "RAlt",
+    Backquote = "`",
+    Minus = "-",
+    Equals = "=",
+    LeftBracket = "[",
+    RightBracket = "]",
+    BackSlash = "\\",
+    Semicolon = ";",
+    Quote = "'",
+    Comma = ",",
+    Period = ".",
+    Slash = "/",
+    Return = "Enter",
+    Backspace = "Bksp",
+    CapsLock = "Caps",
+}
+
+local function formatKeyCodeLabel(keyCode)
+    if typeof(keyCode) ~= "EnumItem" then
+        return "F"
+    end
+    local raw = keyCode.Name
+    if SHORT_KEY_NAMES[raw] then
+        return SHORT_KEY_NAMES[raw]
+    end
+    if raw:sub(1, 6) == "Keypad" then
+        return "Num" .. raw:sub(7)
+    end
+    return raw
+end
 
 local function makeDraggable(handle, target)
     local dragging, dragInput, dragStart, startPos
@@ -518,11 +555,14 @@ local function launchGeneralHub()
     sideList.Padding = UDim.new(0, 5)
     sideList.SortOrder = Enum.SortOrder.LayoutOrder
 
+    local flyKeyCode = Enum.KeyCode.F
+    local isBindingFlyKey = false
+
     local keyHintLbl = Instance.new("TextLabel", sidebar)
     keyHintLbl.Position = UDim2.new(0, 6, 1, -30)
     keyHintLbl.Size = UDim2.new(1, -12, 0, 24)
     keyHintLbl.BackgroundTransparency = 1
-    keyHintLbl.Text = "[RShift] Hide/Show\n[F] Stealth Fly"
+    keyHintLbl.Text = "[RShift] Hide/Show\n[" .. formatKeyCodeLabel(flyKeyCode) .. "] Stealth Fly"
     keyHintLbl.TextColor3 = Theme.TextMuted
     keyHintLbl.Font = Enum.Font.Gotham
     keyHintLbl.TextSize = 8.5
@@ -714,7 +754,7 @@ local function launchGeneralHub()
         return {
             Set = setState,
             Get = function() return state end
-        }, card
+        }, card, dLbl
     end
 
     local function AddSlider(page, title, minVal, maxVal, defaultVal, suffix, callback)
@@ -854,7 +894,7 @@ local function launchGeneralHub()
     end
 
     -- ======================================================
-    -- TAB 1: UMUM (GERAK UNIVERSAL HP & PC + HIGH INFINITE JUMP)
+    -- TAB 1: UMUM (GERAK UNIVERSAL HP & PC + CUSTOM FLY KEYBIND)
     -- ======================================================
     local umumPage = createTabInternal("Umum", "🌐", 1)
     local generalElements = {}
@@ -866,6 +906,11 @@ local function launchGeneralHub()
     local generalInfJump = false
     local generalJumpPower = 95
     local generalNoclip = false
+
+    local flyToggleCtrl = nil
+    local flyBindBtnRef = nil
+    local flyBindStrokeRef = nil
+    local flyDescLblRef = nil
 
     local lastGroundedCFrame = nil
     local lastTrackedAirCFrame = nil
@@ -888,6 +933,39 @@ local function launchGeneralHub()
         return inst
     end
 
+    local function updateFlyBindVisuals()
+        local keyName = formatKeyCodeLabel(flyKeyCode)
+        keyHintLbl.Text = "[RShift] Hide/Show\n[" .. keyName .. "] Stealth Fly"
+
+        if flyBindBtnRef and flyBindBtnRef.Parent then
+            if isBindingFlyKey then
+                flyBindBtnRef.Text = "[ ... ]"
+                flyBindBtnRef.Size = UDim2.new(0, 48, 0, 15)
+                flyBindBtnRef.BackgroundColor3 = Theme.AccentDark
+                flyBindBtnRef.TextColor3 = Theme.Warning
+                if flyBindStrokeRef then flyBindStrokeRef.Color = Theme.Warning end
+            else
+                local labelStr = "[" .. keyName .. "]"
+                local btnW = math.clamp((#labelStr * 6) + 12, 30, 74)
+                flyBindBtnRef.Text = labelStr
+                flyBindBtnRef.Size = UDim2.new(0, btnW, 0, 15)
+                flyBindBtnRef.BackgroundColor3 = Theme.BgInput
+                flyBindBtnRef.TextColor3 = Theme.Accent
+                if flyBindStrokeRef then flyBindStrokeRef.Color = Theme.AccentDark end
+            end
+        end
+
+        if flyDescLblRef and flyDescLblRef.Parent then
+            if isBindingFlyKey then
+                flyDescLblRef.Text = "Tekan tombol keyboard untuk shortcut baru (ESC = Batal)..."
+                flyDescLblRef.TextColor3 = Theme.Warning
+            else
+                flyDescLblRef.Text = "Terbang mode universal • Klik [" .. keyName .. "] untuk ganti tombol"
+                flyDescLblRef.TextColor3 = Theme.TextMuted
+            end
+        end
+    end
+
     local function stopGeneralFly()
         generalFlyEnabled = false
         ActiveMovementGuards.Fly = false
@@ -895,19 +973,37 @@ local function launchGeneralHub()
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hum then hum.PlatformStand = false end
+
+        -- Sinkronkan tombol GUI secara real-time menjadi OFF
+        if flyToggleCtrl and flyToggleCtrl.Get() ~= false then
+            flyToggleCtrl.Set(false, true)
+        end
     end
 
     local function startGeneralFly()
-        stopGeneralFly()
+        if generalFlyConn then generalFlyConn:Disconnect(); generalFlyConn = nil end
         local char = player.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not root or not hum then return end
+        if not root or not hum or hum.Health <= 0 then
+            stopGeneralFly()
+            return
+        end
+
         generalFlyEnabled = true
         ActiveMovementGuards.Fly = true
         hum.PlatformStand = true
+
+        -- Sinkronkan tombol GUI secara real-time menjadi ON
+        if flyToggleCtrl and flyToggleCtrl.Get() ~= true then
+            flyToggleCtrl.Set(true, true)
+        end
+
         generalFlyConn = RunService.RenderStepped:Connect(function(dt)
-            if not generalFlyEnabled or not root or not root.Parent then stopGeneralFly(); return end
+            if not generalFlyEnabled or not root or not root.Parent or hum.Health <= 0 then
+                stopGeneralFly()
+                return
+            end
             local cam = workspace.CurrentCamera
             if not cam then return end
             local dir = Vector3.zero
@@ -966,6 +1062,11 @@ local function launchGeneralHub()
             if inst and inst.Parent then inst:Destroy() end
         end
         table.clear(generalElements)
+        flyToggleCtrl = nil
+        flyBindBtnRef = nil
+        flyBindStrokeRef = nil
+        flyDescLblRef = nil
+        isBindingFlyKey = false
 
         local bannerCard = AddInfoBanner(umumPage, "Fitur Umum Aktif • Buka kategori menu Game untuk memilih game.", Theme.AccentDark, Theme.Accent)
         registerGeneralElement(bannerCard)
@@ -988,10 +1089,43 @@ local function launchGeneralHub()
             end
         end))
 
-        local _, flyCard = AddToggle(umumPage, "Fly [F]", "Terbang mode universal (HP & PC)", false, function(s)
-            if s then startGeneralFly() else stopGeneralFly() end
-        end)
+        local fCtrl, flyCard, fDescLbl = AddToggle(
+            umumPage,
+            "Fly",
+            "Terbang mode universal • Klik [" .. formatKeyCodeLabel(flyKeyCode) .. "] untuk ganti tombol",
+            generalFlyEnabled,
+            function(s)
+                if s then startGeneralFly() else stopGeneralFly() end
+            end
+        )
+        flyToggleCtrl = fCtrl
+        flyDescLblRef = fDescLbl
         registerGeneralElement(flyCard)
+
+        -- Tombol [F] Interaktif di sebelah tulisan "Fly" untuk mengubah shortcut
+        local flyBindBtn = Instance.new("TextButton", flyCard)
+        flyBindBtn.Position = UDim2.new(0, 32, 0, 4)
+        flyBindBtn.Size = UDim2.new(0, 32, 0, 15)
+        flyBindBtn.BackgroundColor3 = Theme.BgInput
+        flyBindBtn.Text = "[" .. formatKeyCodeLabel(flyKeyCode) .. "]"
+        flyBindBtn.TextColor3 = Theme.Accent
+        flyBindBtn.Font = Enum.Font.GothamBlack
+        flyBindBtn.TextSize = 9
+        flyBindBtn.ZIndex = 3
+        Instance.new("UICorner", flyBindBtn).CornerRadius = UDim.new(0, 4)
+
+        local fbStroke = Instance.new("UIStroke", flyBindBtn)
+        fbStroke.Color = Theme.AccentDark
+        fbStroke.Thickness = 0.9
+
+        flyBindBtnRef = flyBindBtn
+        flyBindStrokeRef = fbStroke
+        updateFlyBindVisuals()
+
+        flyBindBtn.MouseButton1Click:Connect(function()
+            isBindingFlyKey = not isBindingFlyKey
+            updateFlyBindVisuals()
+        end)
 
         registerGeneralElement(AddSlider(umumPage, "Kecepatan Terbang", 16, 120, 48, "SPD", function(v)
             generalFlySpeed = v
@@ -1025,11 +1159,16 @@ local function launchGeneralHub()
     end
 
     local function clearGeneralUmumElements()
+        isBindingFlyKey = false
         disableActiveGeneralMovements()
         for _, inst in ipairs(generalElements) do
             if inst and inst.Parent then inst:Destroy() end
         end
         table.clear(generalElements)
+        flyToggleCtrl = nil
+        flyBindBtnRef = nil
+        flyBindStrokeRef = nil
+        flyDescLblRef = nil
     end
 
     buildGeneralUmumUI()
@@ -1150,7 +1289,23 @@ local function launchGeneralHub()
     end))
 
     trackGlobalConn(UserInputService.InputBegan:Connect(function(input, gp)
-        if gp then return end
+        -- Mode tangkap tombol baru saat pemain mengklik kotak [F]
+        if isBindingFlyKey then
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                if input.KeyCode == Enum.KeyCode.Escape then
+                    isBindingFlyKey = false
+                    updateFlyBindVisuals()
+                elseif input.KeyCode ~= Enum.KeyCode.Unknown then
+                    flyKeyCode = input.KeyCode
+                    isBindingFlyKey = false
+                    updateFlyBindVisuals()
+                end
+            end
+            return
+        end
+
+        if gp or UserInputService:GetFocusedTextBox() ~= nil then return end
+
         if input.KeyCode == Enum.KeyCode.RightShift then
             if activeGameGui and activeGameGui.Parent and not screenGui.Enabled then
                 activeGameGui.Enabled = not activeGameGui.Enabled
@@ -1158,11 +1313,15 @@ local function launchGeneralHub()
                 screenGui.Enabled = true
                 mainFrame.Visible = not mainFrame.Visible
             end
-        elseif input.KeyCode == Enum.KeyCode.F then
+        elseif input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == flyKeyCode then
             if type(customFlyToggleFn) == "function" then
                 customFlyToggleFn()
             elseif #generalElements > 1 then
-                if generalFlyEnabled then stopGeneralFly() else startGeneralFly() end
+                if generalFlyEnabled then
+                    stopGeneralFly()
+                else
+                    startGeneralFly()
+                end
             end
         end
     end))
@@ -2115,7 +2274,6 @@ local function launchGeneralHub()
             return
         end
 
-        -- Bangun jendela GUI baru terpisah khusus game ini
         local gameGui, createGameTab = buildDedicatedGameWindow(gameEntry.Name)
 
         local profileState = { IncludeBasic = true }
@@ -2183,7 +2341,6 @@ local function launchGeneralHub()
             reopenGameCardRef.Visible = true
         end
 
-        -- Sembunyikan GUI Umum dan tampilkan GUI Game mandiri
         screenGui.Enabled = false
         gameGui.Enabled = true
     end
@@ -2582,10 +2739,10 @@ local function launchGeneralHub()
     AddInfoBanner(infoPage, "Papma Keuh Hub (HP & PC) • Dilengkapi Security Safe Bypass (Anti-Kick, Non-Yielding Remote Guard, Conditional Spoof & Safe Anti-Void).", Theme.AccentDark, Theme.TextPrimary)
 
     AddSectionHeader(infoPage, "Panduan Penggunaan")
-    AddInfoBanner(infoPage, "1. Tab Umum: High Infinite Jump (atur Tinggi Lompatan 50-160), WalkSpeed, Fly (HP Analog & PC WASD), Noclip.\n2. Tab Player: Jarak (studs), Teleport, HUG, dan FLING untuk melontarkan pemain.\n3. Tab Game: Salin Place ID server, pencarian game A-Z + tekan OK untuk membuka jendela GUI game terpisah.", Theme.Border, Theme.TextMuted)
+    AddInfoBanner(infoPage, "1. Tab Umum: High Infinite Jump (atur Tinggi Lompatan 50-160), WalkSpeed, Fly (klik tombol [F] untuk ganti tombol shortcut), Noclip.\n2. Tab Player: Jarak (studs), Teleport, HUG, dan FLING untuk melontarkan pemain.\n3. Tab Game: Salin Place ID server, pencarian game A-Z + tekan OK untuk membuka jendela GUI game terpisah.", Theme.Border, Theme.TextMuted)
 
     AddSectionHeader(infoPage, "Pintasan Keyboard")
-    AddInfoBanner(infoPage, "[RightShift] : Sembunyikan atau tampilkan GUI\n[F] : Aktifkan / matikan mode terbang", Theme.Border, Theme.TextMuted)
+    AddInfoBanner(infoPage, "[RightShift] : Sembunyikan atau tampilkan GUI\n[Tombol Fly] : Aktifkan / matikan mode terbang (default F, bisa diubah di tab Umum)", Theme.Border, Theme.TextMuted)
 
     selectTab("Umum")
 end
