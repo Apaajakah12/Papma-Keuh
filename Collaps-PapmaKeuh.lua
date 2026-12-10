@@ -141,6 +141,11 @@ local GAME_CATALOG = {
         Name = "Violence Project",
         File = "games/ViolenceProject.lua",
     },
+    {
+        Name = "Dropzone Battle Royale",
+        Aliases = { "Kobalt", "97410220632721", "116409709288055" },
+        File = "games/DropzoneBattleRoyale.lua",
+    },
      {
         Name = "Pixel Zombie Shooter",
         Aliases = { "133429828096108", "134888121143501" },
