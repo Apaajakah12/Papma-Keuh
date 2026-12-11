@@ -147,6 +147,11 @@ local GAME_CATALOG = {
         File = "games/ViolenceProject.lua",
     },
     {
+        Name = "Duel Catur",
+        Aliases = { "89083628291452", "10773277140", "Chess" },
+        File = "games/DuelCatur.lua",
+    },
+    {
         Name = "Dropzone Battle Royale",
         Aliases = { "Kobalt", "97410220632721", "116409709288055" },
         File = "games/DropzoneBattleRoyale.lua",
