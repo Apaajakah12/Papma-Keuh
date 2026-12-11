@@ -1,14 +1,14 @@
 --[[
     ==========================================================
-    MODUL GAME: DUEL CATUR (AI AUTOPLAY + AUTO SIDE DETECT)
+    MODUL GAME: DUEL CATUR (AI AUTOPLAY + LIVE BOARD SYNC)
     File      : games/DuelCatur.lua
     PlaceId   : 89083628291452 (GameId: 10773277140)
     Fitur     :
-      1. Auto-Deteksi Sisi Kita (Putih / Hitam) 4 Lapisan Real-Time
-      2. Live Board & Last-Move Highlight Reader (Bisa aktif tengah game)
-      3. AI Minimax + Alpha-Beta + Prediksi Balasan Lawan
-      4. Eksekutor Remote + Watchdog Auto-Click & Humanizer Think Timer
-      5. Sorotan Visual Langkah Kita (Cyan) & Prediksi Lawan (Orange)
+      1. Auto-Deteksi Sisi Kita (Putih / Hitam) Otomatis 4 Lapisan
+      2. Pembaca Papan 64 Petak Real-Time (Image Asset ID + Theme)
+      3. AI Minimax + Alpha-Beta + Quiescence Search (Anti-Blunder)
+      4. Prediksi Langkah Balasan Lawan & Sorotan Petak di Papan
+      5. Eksekutor Remote Action + UI Click Fallback & Think Timer
     ==========================================================
 ]]
 
@@ -58,7 +58,7 @@ return function(ctx)
         AutoplayEnabled = false,
         SearchDepth = 3,
         MinThinkDelay = 0.9,
-        MaxThinkDelay = 2.1,
+        MaxThinkDelay = 2.0,
         UseOpeningBook = true,
         ShowBoardOverlay = true,
         AutoDetectSide = true,
@@ -179,7 +179,7 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- STATE PERTANDINGAN & SINKRONISASI
+    -- STATE PERTANDINGAN & PEMETAAN ASET BIDAK
     -- ======================================================
     local board = {}
     local currentTurn = 1          -- 1 = Putih, -1 = Hitam
@@ -191,12 +191,14 @@ return function(ctx)
     local scheduledMoveToken = 0
     local lastExecutedSignature = ""
     local lastExecutedTime = 0
+    local lastBoardHash = ""
 
     local lastPlannedMove = nil
     local lastPredictedReply = nil
     local lastEvalScore = 0
 
     local cachedOrderedCells = {}  -- Index 0..63 -> Frame Cell di ChessUI
+    local imageAssetToPiece = {}   -- ["rbxassetid://..."] = -6..+6
 
     local function getActiveMySide()
         if Config.ForcedSide ~= 0 then
@@ -213,6 +215,14 @@ return function(ctx)
         return dst
     end
 
+    local function computeBoardHash(b)
+        local parts = table.create(64)
+        for i = 0, 63 do
+            parts[i + 1] = tostring(b[i] or 0)
+        end
+        return table.concat(parts, ",")
+    end
+
     local function resetBoardState()
         board = cloneBoard(INITIAL_BOARD)
         currentTurn = 1
@@ -221,6 +231,7 @@ return function(ctx)
         lastPredictedReply = nil
         lastEvalScore = 0
         lastExecutedSignature = ""
+        lastBoardHash = computeBoardHash(board)
         turnStartClock = os.clock()
     end
 
@@ -236,6 +247,7 @@ return function(ctx)
                 piece = (piece > 0) and 5 or -5
             end
         end
+        -- Rokade otomatis
         if math.abs(piece) == 6 and math.abs(mv.to - mv.from) == 2 then
             if mv.to == 62 then b[61] = 4; b[63] = 0
             elseif mv.to == 58 then b[59] = 4; b[56] = 0
@@ -243,103 +255,120 @@ return function(ctx)
             elseif mv.to == 2 then b[3] = -4; b[0] = 0
             end
         end
+        -- En Passant sederhana
+        if math.abs(piece) == 1 and (mv.from % 8) ~= (mv.to % 8) and b[mv.to] == 0 then
+            local epSq = (piece == 1) and (mv.to + 8) or (mv.to - 8)
+            if epSq >= 0 and epSq <= 63 and math.abs(b[epSq] or 0) == 1 then
+                b[epSq] = 0
+            end
+        end
         b[mv.to] = piece
     end
 
-    local FEN_PIECES = {
-        P = 1, N = 2, B = 3, R = 4, Q = 5, K = 6,
-        p = -1, n = -2, b = -3, r = -4, q = -5, k = -6,
-    }
-
-    local function loadFEN(fenStr)
-        if type(fenStr) ~= "string" then return false end
-        local parts = string.split(fenStr, " ")
-        local placement = parts[1]
-        if not placement then return false end
-
-        local newB = {}
-        for i = 0, 63 do newB[i] = 0 end
-        local idx = 0
-        for i = 1, #placement do
-            local ch = placement:sub(i, i)
-            if ch == "/" then
-                -- baris berikutnya
-            elseif tonumber(ch) then
-                idx += tonumber(ch)
-            elseif FEN_PIECES[ch] then
-                if idx <= 63 then
-                    newB[idx] = FEN_PIECES[ch]
-                end
-                idx += 1
-            end
+    -- ======================================================
+    -- EKSTRAKSI ID GAMBAR BIDAK DARI CHESS.THEME & COSMETICS
+    -- ======================================================
+    local function parsePieceCodeFromKey(keyStr)
+        local k = tostring(keyStr or ""):lower()
+        local side = 0
+        if k:find("white") or k:find("putih") or k:match("^w[pnbrqk]$") or k:find("_w") or k:find("w_") then
+            side = 1
+        elseif k:find("black") or k:find("hitam") or k:match("^b[pnbrqk]$") or k:find("_b") or k:find("b_") then
+            side = -1
         end
-        if idx >= 64 then
-            board = newB
-            if parts[2] == "b" then
-                currentTurn = -1
-            elseif parts[2] == "w" then
-                currentTurn = 1
-            end
-            return true
+        if side == 0 then return 0 end
+
+        local pType = 0
+        if k:find("king") or k:match("^[wb]k$") then
+            pType = 6
+        elseif k:find("queen") or k:match("^[wb]q$") then
+            pType = 5
+        elseif k:find("rook") or k:match("^[wb]r$") then
+            pType = 4
+        elseif k:find("bishop") or k:match("^[wb]b$") then
+            pType = 3
+        elseif k:find("knight") or k:match("^[wb]n$") then
+            pType = 2
+        elseif k:find("pawn") or k:match("^[wb]p$") then
+            pType = 1
         end
-        return false
+        return side * pType
     end
 
+    local function scanTableForPieceAssets(tbl, pathPrefix, visited)
+        if type(tbl) ~= "table" or visited[tbl] then return end
+        visited[tbl] = true
+
+        for k, v in pairs(tbl) do
+            local nextPath = pathPrefix .. "_" .. tostring(k)
+            if type(v) == "string" and (v:find("rbxassetid://", 1, true) or v:find("rbxasset://", 1, true) or v:find("http", 1, true)) then
+                local code = parsePieceCodeFromKey(nextPath)
+                if code ~= 0 then
+                    imageAssetToPiece[v] = code
+                end
+            elseif type(v) == "number" and v > 100000 then
+                local code = parsePieceCodeFromKey(nextPath)
+                if code ~= 0 then
+                    imageAssetToPiece["rbxassetid://" .. tostring(v)] = code
+                end
+            elseif type(v) == "table" then
+                scanTableForPieceAssets(v, nextPath, visited)
+            end
+        end
+    end
+
+    pcall(function()
+        if chessFolder then
+            for _, modName in ipairs({ "Theme", "Cosmetics", "Pieces" }) do
+                local mod = chessFolder:FindFirstChild(modName)
+                if mod and mod:IsA("ModuleScript") then
+                    local okReq, res = pcall(require, mod)
+                    if okReq and type(res) == "table" then
+                        scanTableForPieceAssets(res, modName, {})
+                    end
+                end
+            end
+        end
+    end)
+
     -- ======================================================
-    -- DETEKSI OTOMATIS WARNA BIDAK KITA (PUTIH / HITAM)
+    -- PEMBACA PAPAN REAL-TIME & AUTO-DETEKSI SISI KITA
     -- ======================================================
     local function getChessBoardFrame()
         local pGui = player:FindFirstChild("PlayerGui")
         local chessUI = pGui and pGui:FindFirstChild("ChessUI")
-        if not chessUI or not chessUI.Enabled then return nil end
+        if not chessUI or not chessUI.Enabled then return nil, nil end
         local root = chessUI:FindFirstChild("Root")
         local boardFrame = (root and root:FindFirstChild("Board")) or chessUI:FindFirstChild("Board", true)
-        return boardFrame
+        return boardFrame, chessUI
     end
 
-    local function classifyPieceFromInstance(inst)
+    local function classifyPieceVisual(inst)
         if not inst then return 0 end
-        local nameHint = (inst.Name or ""):lower()
-        local parentHint = (inst.Parent and inst.Parent.Name or ""):lower()
-        local attrType = tostring(inst:GetAttribute("Piece") or inst:GetAttribute("Type") or inst:GetAttribute("Role") or ""):lower()
-        local attrColor = tostring(inst:GetAttribute("Color") or inst:GetAttribute("Side") or inst:GetAttribute("Team") or ""):lower()
-        local combined = nameHint .. " " .. parentHint .. " " .. attrType .. " " .. attrColor
-
-        local sideSign = 0
-        if combined:find("white") or combined:find("putih") or combined:find("^w_") or combined:find("_w") or combined:find("wking") or combined:find("wpawn") then
-            sideSign = 1
-        elseif combined:find("black") or combined:find("hitam") or combined:find("^b_") or combined:find("_b") or combined:find("bking") or combined:find("bpawn") then
-            sideSign = -1
-        elseif inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
-            local c = inst.ImageColor3
-            local lum = (c.R * 0.299) + (c.G * 0.587) + (c.B * 0.114)
-            if lum < 0.45 then
-                sideSign = -1
-            else
-                sideSign = 1
+        if inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+            local img = inst.Image
+            if img and img ~= "" and imageAssetToPiece[img] then
+                return imageAssetToPiece[img]
             end
         end
 
-        local pieceCode = 1
-        if combined:find("king") or combined:find("raja") then
-            pieceCode = 6
-        elseif combined:find("queen") or combined:find("menteri") or combined:find("ratu") then
-            pieceCode = 5
-        elseif combined:find("rook") or combined:find("benteng") or combined:find("castle") then
-            pieceCode = 4
-        elseif combined:find("bishop") or combined:find("gajah") then
-            pieceCode = 3
-        elseif combined:find("knight") or combined:find("kuda") or combined:find("horse") then
-            pieceCode = 2
-        elseif combined:find("pawn") or combined:find("pion") then
-            pieceCode = 1
-        end
-
-        if sideSign == 0 then return 0 end
-        return sideSign * pieceCode
+        local combined = string.lower(
+            tostring(inst.Name) .. " " ..
+            tostring(inst.Parent and inst.Parent.Name or "") .. " " ..
+            tostring(inst:GetAttribute("Piece") or "") .. " " ..
+            tostring(inst:GetAttribute("Type") or "") .. " " ..
+            tostring(inst:GetAttribute("Color") or "") .. " " ..
+            tostring(inst:GetAttribute("Side") or "")
+        )
+        return parsePieceCodeFromKey(combined)
     end
 
-    local function autoDetectSideAndSyncBoardFromUI()
+    local function isYellowMoveHighlightColor(col)
+        -- Warna kuning highlight langkah terakhir pada ChessUI (R & G tinggi, B rendah)
+        return (col.R > 0.72 and col.G > 0.68 and col.B < 0.60)
+    end
+
+    local function syncLiveBoardAndSideFromUI()
         local boardFrame = getChessBoardFrame()
         if not boardFrame then return false end
 
@@ -354,7 +383,7 @@ return function(ctx)
         end
         if #cells < 64 then return false end
 
-        -- Urutkan 64 petak berdasarkan posisi layar: Baris Atas->Bawah (Y), Kolom Kiri->Kanan (X)
+        -- Urutkan 64 petak: Atas -> Bawah (Y), lalu Kiri -> Kanan (X)
         table.sort(cells, function(a, b)
             local dy = a.AbsolutePosition.Y - b.AbsolutePosition.Y
             if math.abs(dy) > (a.AbsoluteSize.Y * 0.35) then
@@ -363,7 +392,7 @@ return function(ctx)
             return a.AbsolutePosition.X < b.AbsolutePosition.X
         end)
 
-        -- Lapisan 1: Deteksi otomatis warna sisi kita dari label koordinat ("1" vs "8", "a" vs "h")
+        -- Lapisan 1: Auto-deteksi warna sisi kita dari label baris ("1" vs "8") & kolom ("a" vs "h")
         if Config.AutoDetectSide and Config.ForcedSide == 0 then
             local yRank1, yRank8 = nil, nil
             local xFileA, xFileH = nil, nil
@@ -384,17 +413,15 @@ return function(ctx)
             end
 
             if yRank1 and yRank8 and math.abs(yRank1 - yRank8) > 25 then
-                -- Jika baris "8" lebih bawah (Y lebih besar) dari baris "1", kita bermain sebagai HITAM
                 detectedMySide = (yRank8 > yRank1) and -1 or 1
-                sideDetectSource = "Koordinat Papan"
+                sideDetectSource = "Koordinat 1-8"
             elseif xFileA and xFileH and math.abs(xFileA - xFileH) > 25 then
-                -- Jika kolom "h" lebih kiri (X lebih kecil) dari kolom "a", papan dibalik -> HITAM
                 detectedMySide = (xFileH < xFileA) and -1 or 1
-                sideDetectSource = "Koordinat File"
+                sideDetectSource = "Koordinat a-h"
             end
         end
 
-        -- Petakan visual (row 0..7, col 0..7) ke indeks catur logis (0 = a8 .. 63 = h1)
+        -- Petakan visual (vRow 0..7, vCol 0..7) ke indeks catur (0 = a8 .. 63 = h1)
         table.clear(cachedOrderedCells)
         local mySide = getActiveMySide()
 
@@ -402,144 +429,175 @@ return function(ctx)
             local cell = cells[vIdx]
             local vRow = math.floor((vIdx - 1) / 8)
             local vCol = (vIdx - 1) % 8
-            local logIdx
-            if mySide == 1 then
-                logIdx = vRow * 8 + vCol
-            else
-                logIdx = (7 - vRow) * 8 + (7 - vCol)
-            end
+            local logIdx = (mySide == 1) and (vRow * 8 + vCol) or ((7 - vRow) * 8 + (7 - vCol))
             cachedOrderedCells[logIdx] = cell
         end
 
-        -- Lapisan 2: Pindai seluruh bidak visual di atas papan & petak kuning (last move highlight)
-        local pieceVisuals = {}
+        -- Kumpulkan seluruh objek gambar bidak pada papan (baik di dalam Cell maupun di folder Pieces)
+        local cellMinSize = math.min(cells[1].AbsoluteSize.X, cells[1].AbsoluteSize.Y)
+        local cellImageMap = {} -- [logIdx] = ImageLabel/ImageButton
+
+        -- 1) Cek anak langsung di dalam masing-masing Cell
+        for logIdx = 0, 63 do
+            local cell = cachedOrderedCells[logIdx]
+            if cell then
+                for _, ch in ipairs(cell:GetChildren()) do
+                    if (ch:IsA("ImageLabel") or ch:IsA("ImageButton")) and ch.Visible and ch.Image ~= "" then
+                        local sz = math.min(ch.AbsoluteSize.X, ch.AbsoluteSize.Y)
+                        if sz >= cellMinSize * 0.45 then
+                            cellImageMap[logIdx] = ch
+                            break
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 2) Cek folder Pieces terpisah (jika bidak dirender di layer terpisah di atas Squares)
         local piecesContainer = boardFrame:FindFirstChild("Pieces") or boardFrame
         for _, desc in ipairs(piecesContainer:GetDescendants()) do
-            if desc ~= boardFrame and desc.Parent ~= squaresFolder then
+            if desc ~= boardFrame and not desc:IsDescendantOf(squaresFolder) then
                 if (desc:IsA("ImageLabel") or desc:IsA("ImageButton")) and desc.Visible and desc.Image ~= "" then
-                    local sz = desc.AbsoluteSize
-                    local cellSz = cells[1].AbsoluteSize
-                    if sz.X >= cellSz.X * 0.45 and sz.X <= cellSz.X * 1.35 then
-                        table.insert(pieceVisuals, desc)
+                    local sz = math.min(desc.AbsoluteSize.X, desc.AbsoluteSize.Y)
+                    if sz >= cellMinSize * 0.45 and sz <= cellMinSize * 1.45 then
+                        local pCenter = desc.AbsolutePosition + (desc.AbsoluteSize * 0.5)
+                        local bestIdx, bestDist = nil, math.huge
+                        for logIdx = 0, 63 do
+                            local cell = cachedOrderedCells[logIdx]
+                            if cell then
+                                local cCenter = cell.AbsolutePosition + (cell.AbsoluteSize * 0.5)
+                                local d = (pCenter - cCenter).Magnitude
+                                if d < bestDist then
+                                    bestDist = d
+                                    bestIdx = logIdx
+                                end
+                            end
+                        end
+                        if bestIdx ~= nil and bestDist <= cellMinSize * 0.65 and not cellImageMap[bestIdx] then
+                            cellImageMap[bestIdx] = desc
+                        end
                     end
                 end
             end
         end
 
-        -- Cocokkan setiap bidak visual ke petak 0..63 terdekat
+        -- Auto-Learn ID Gambar jika papan sedang berada di formasi awal 32 bidak
+        local totalImgCount = 0
+        for _ in pairs(cellImageMap) do totalImgCount += 1 end
+        if totalImgCount == 32 then
+            local emptyMiddle = true
+            for midIdx = 16, 47 do
+                if cellImageMap[midIdx] ~= nil then
+                    emptyMiddle = false
+                    break
+                end
+            end
+            if emptyMiddle then
+                for logIdx, imgObj in pairs(cellImageMap) do
+                    local initCode = INITIAL_BOARD[logIdx]
+                    if initCode and initCode ~= 0 and imgObj.Image ~= "" then
+                        imageAssetToPiece[imgObj.Image] = initCode
+                    end
+                end
+            end
+        end
+
+        -- Bangun papan hasil pemindaian langsung dari gambar bidak di atas 64 petak
         local scannedBoard = {}
-        for i = 0, 63 do scannedBoard[i] = 0 end
+        local knownPiecesCount = 0
+        local unknownOccupiedCount = 0
+        local whiteSumY, whiteCnt = 0, 0
+        local blackSumY, blackCnt = 0, 0
 
-        local whiteSumY, whiteCount = 0, 0
-        local blackSumY, blackCount = 0, 0
-
-        for _, pVis in ipairs(pieceVisuals) do
-            local pCenter = pVis.AbsolutePosition + (pVis.AbsoluteSize * 0.5)
-            local bestIdx = nil
-            local bestDist = math.huge
-
-            for logIdx = 0, 63 do
-                local cell = cachedOrderedCells[logIdx]
-                if cell then
-                    local cCenter = cell.AbsolutePosition + (cell.AbsoluteSize * 0.5)
-                    local d = (pCenter - cCenter).Magnitude
-                    if d < bestDist then
-                        bestDist = d
-                        bestIdx = logIdx
-                    end
-                end
-            end
-
-            if bestIdx ~= nil and bestDist <= (cells[1].AbsoluteSize.X * 0.65) then
-                local pCode = classifyPieceFromInstance(pVis)
-                if pCode ~= 0 then
-                    scannedBoard[bestIdx] = pCode
-                    if pCode > 0 then
-                        whiteSumY += pCenter.Y
-                        whiteCount += 1
+        for logIdx = 0, 63 do
+            local imgObj = cellImageMap[logIdx]
+            if not imgObj then
+                scannedBoard[logIdx] = 0
+            else
+                local code = classifyPieceVisual(imgObj)
+                if code ~= 0 then
+                    scannedBoard[logIdx] = code
+                    knownPiecesCount += 1
+                    local posY = imgObj.AbsolutePosition.Y
+                    if code > 0 then
+                        whiteSumY += posY
+                        whiteCnt += 1
                     else
-                        blackSumY += pCenter.Y
-                        blackCount += 1
+                        blackSumY += posY
+                        blackCnt += 1
                     end
+                else
+                    scannedBoard[logIdx] = nil
+                    unknownOccupiedCount += 1
                 end
             end
         end
 
-        -- Jika koordinat teks tidak ditemukan, gunakan posisi vertikal bidak (bidak kita selalu di bawah)
+        -- Lapisan 2 Auto-Deteksi Sisi: Jika koordinat teks tidak terbaca, pakai posisi Y bidak Putih vs Hitam
         if Config.AutoDetectSide and Config.ForcedSide == 0 and sideDetectSource == "Auto" then
-            if whiteCount > 0 and blackCount > 0 then
-                local avgWhiteY = whiteSumY / whiteCount
-                local avgBlackY = blackSumY / blackCount
-                if math.abs(avgWhiteY - avgBlackY) > 20 then
-                    detectedMySide = (avgBlackY > avgWhiteY) and -1 or 1
+            if whiteCnt > 0 and blackCnt > 0 then
+                local avgW = whiteSumY / whiteCnt
+                local avgB = blackSumY / blackCnt
+                if math.abs(avgW - avgB) > 25 then
+                    detectedMySide = (avgB > avgW) and -1 or 1
                     sideDetectSource = "Posisi Bidak"
                 end
             end
         end
 
-        -- Deteksi 2 petak kuning (Last-Move Highlight) untuk mengetahui siapa yang baru saja jalan!
-        local highlightedIndices = {}
+        -- Jika seluruh bidak di papan berhasil dikenali ID gambarnya, perbarui `board` secara penuh!
+        if knownPiecesCount >= 2 and unknownOccupiedCount == 0 then
+            local newHash = computeBoardHash(scannedBoard)
+            if newHash ~= lastBoardHash then
+                board = scannedBoard
+                lastBoardHash = newHash
+                turnStartClock = os.clock()
+            end
+        end
+
+        -- Deteksi 2 petak kuning langkah terakhir (Last-Move Highlight) untuk menentukan GILIRAN!
+        local yellowSquares = {}
         for logIdx = 0, 63 do
             local cell = cachedOrderedCells[logIdx]
             if cell then
-                local bg = cell.BackgroundColor3
-                -- Petak kuning highlight memiliki R tinggi, G tinggi, dan B jauh lebih rendah
-                local isYellowHighlight = (bg.R > 0.72 and bg.G > 0.68 and bg.B < 0.58)
-                local hasHighlightChild = false
-                for _, ch in ipairs(cell:GetChildren()) do
-                    if ch:IsA("GuiObject") and ch.Visible and ch.BackgroundTransparency < 0.85 then
-                        local cbg = ch.BackgroundColor3
-                        if cbg.R > 0.72 and cbg.G > 0.68 and cbg.B < 0.58 then
-                            hasHighlightChild = true
-                            break
+                local isYellow = isYellowMoveHighlightColor(cell.BackgroundColor3)
+                if not isYellow then
+                    for _, ch in ipairs(cell:GetChildren()) do
+                        if ch:IsA("GuiObject") and ch.Visible and ch.BackgroundTransparency < 0.85 and ch.Name:sub(1, 3) ~= "PK_" then
+                            if isYellowMoveHighlightColor(ch.BackgroundColor3) then
+                                isYellow = true
+                                break
+                            end
                         end
                     end
                 end
-                if isYellowHighlight or hasHighlightChild then
-                    table.insert(highlightedIndices, logIdx)
+                if isYellow then
+                    table.insert(yellowSquares, logIdx)
                 end
             end
         end
 
-        -- Jika ditemukan tepat 2 petak kuning (asal & tujuan langkah terakhir):
-        if #highlightedIndices == 2 then
-            local idxA, idxB = highlightedIndices[1], highlightedIndices[2]
-            local pieceA = scannedBoard[idxA] or 0
-            local pieceB = scannedBoard[idxB] or 0
+        if #yellowSquares == 2 then
+            local sqA, sqB = yellowSquares[1], yellowSquares[2]
+            local pA = board[sqA] or 0
+            local pB = board[sqB] or 0
+            local movedPiece = 0
 
-            local moveFrom, moveTo, movedPiece = nil, nil, 0
-            if pieceA == 0 and pieceB ~= 0 then
-                moveFrom, moveTo, movedPiece = idxA, idxB, pieceB
-            elseif pieceB == 0 and pieceA ~= 0 then
-                moveFrom, moveTo, movedPiece = idxB, idxA, pieceA
+            if pA == 0 and pB ~= 0 then
+                movedPiece = pB
+            elseif pB == 0 and pA ~= 0 then
+                movedPiece = pA
             end
 
-            if moveFrom ~= nil and moveTo ~= nil and movedPiece ~= 0 then
-                -- Jika papan hasil scan punya semua bidak, sinkronkan jika berbeda dari state lokal
-                if (whiteCount + blackCount) >= 4 then
-                    -- Perbaiki jenis bidak jika UI hanya membedakan warna
-                    if board[moveFrom] ~= 0 and ((board[moveFrom] > 0) == (movedPiece > 0)) then
-                        local prevLast = moveHistory[#moveHistory]
-                        if not prevLast or prevLast.from ~= moveFrom or prevLast.to ~= moveTo then
-                            applyMoveToBoard(board, { from = moveFrom, to = moveTo, promo = 0 })
-                            table.insert(moveHistory, { from = moveFrom, to = moveTo, promo = 0 })
-                            turnStartClock = os.clock()
-                        end
-                    end
-                end
-
-                -- Karena `movedPiece` baru saja mendarat di `moveTo`, giliran sekarang adalah LAWAN dari `movedPiece`!
-                local inferredTurn = (movedPiece > 0) and -1 or 1
-                if currentTurn ~= inferredTurn then
-                    currentTurn = inferredTurn
+            if movedPiece ~= 0 then
+                -- Bidak `movedPiece` baru saja pindah, maka giliran sekarang adalah LAWANNYA!
+                local nextTurn = (movedPiece > 0) and -1 or 1
+                if currentTurn ~= nextTurn then
+                    currentTurn = nextTurn
                     turnStartClock = os.clock()
                 end
             end
-        elseif #highlightedIndices == 0 and (whiteCount + blackCount) == 32 then
-            -- Papan penuh 32 bidak tanpa highlight = awal pertandingan (giliran Putih)
-            if #moveHistory > 0 then
-                resetBoardState()
-            end
+        elseif #yellowSquares == 0 and totalImgCount == 32 then
             currentTurn = 1
         end
 
@@ -547,12 +605,12 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- VISUAL HIGHLIGHT OVERLAY DI ATAS PAPAN (LANGKAH & PREDIKSI)
+    -- VISUAL OVERLAY DI PAPAN (LANGKAH KITA & PREDIKSI LAWAN)
     -- ======================================================
     local moveOverlayFrom = Instance.new("Frame")
     moveOverlayFrom.Name = "PK_MoveFrom"
     moveOverlayFrom.BackgroundColor3 = Color3.fromRGB(0, 210, 255)
-    moveOverlayFrom.BackgroundTransparency = 0.65
+    moveOverlayFrom.BackgroundTransparency = 0.68
     moveOverlayFrom.BorderSizePixel = 0
     moveOverlayFrom.ZIndex = 20
     moveOverlayFrom.Visible = false
@@ -563,7 +621,7 @@ return function(ctx)
     local moveOverlayTo = Instance.new("Frame")
     moveOverlayTo.Name = "PK_MoveTo"
     moveOverlayTo.BackgroundColor3 = Color3.fromRGB(45, 220, 130)
-    moveOverlayTo.BackgroundTransparency = 0.58
+    moveOverlayTo.BackgroundTransparency = 0.62
     moveOverlayTo.BorderSizePixel = 0
     moveOverlayTo.ZIndex = 20
     moveOverlayTo.Visible = false
@@ -574,7 +632,7 @@ return function(ctx)
     local replyOverlayTo = Instance.new("Frame")
     replyOverlayTo.Name = "PK_ReplyTo"
     replyOverlayTo.BackgroundColor3 = Color3.fromRGB(255, 145, 0)
-    replyOverlayTo.BackgroundTransparency = 0.68
+    replyOverlayTo.BackgroundTransparency = 0.70
     replyOverlayTo.BorderSizePixel = 0
     replyOverlayTo.ZIndex = 19
     replyOverlayTo.Visible = false
@@ -618,7 +676,7 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- GENERATOR LANGKAH CATUR & ENGINE MINIMAX ALPHA-BETA
+    -- GENERATOR LANGKAH & ENGINE MINIMAX + QUIESCENCE SEARCH
     -- ======================================================
     local KNIGHT_OFFSETS = {
         {-2, -1}, {-2, 1}, {-1, -2}, {-1, 2},
@@ -633,7 +691,7 @@ return function(ctx)
     local ROOK_DIRS   = { {-1, 0}, {1, 0}, {0, -1}, {0, 1} }
     local QUEEN_DIRS  = { {-1, -1}, {-1, 1}, {1, -1}, {1, 1}, {-1, 0}, {1, 0}, {0, -1}, {0, 1} }
 
-    local function generatePseudoMoves(b, side)
+    local function generatePseudoMoves(b, side, capturesOnly)
         local moves = {}
         local forward = (side == 1) and -1 or 1
         local startRow = (side == 1) and 6 or 1
@@ -649,15 +707,17 @@ return function(ctx)
                 if absP == 1 then
                     local r1 = r + forward
                     if r1 >= 0 and r1 <= 7 then
-                        local t1 = r1 * 8 + c
-                        if b[t1] == 0 then
-                            local isPromo = (r1 == promoRow) and PROMO_QUEEN_CODE or 0
-                            table.insert(moves, { from = idx, to = t1, promo = isPromo, scoreGuess = isPromo ~= 0 and 850 or 0 })
-                            if r == startRow then
-                                local r2 = r + forward * 2
-                                local t2 = r2 * 8 + c
-                                if b[t2] == 0 then
-                                    table.insert(moves, { from = idx, to = t2, promo = 0, scoreGuess = 6 })
+                        if not capturesOnly then
+                            local t1 = r1 * 8 + c
+                            if b[t1] == 0 then
+                                local isPromo = (r1 == promoRow) and PROMO_QUEEN_CODE or 0
+                                table.insert(moves, { from = idx, to = t1, promo = isPromo, isCap = (isPromo ~= 0), scoreGuess = isPromo ~= 0 and 850 or 0 })
+                                if r == startRow then
+                                    local r2 = r + forward * 2
+                                    local t2 = r2 * 8 + c
+                                    if b[t2] == 0 then
+                                        table.insert(moves, { from = idx, to = t2, promo = 0, isCap = false, scoreGuess = 6 })
+                                    end
                                 end
                             end
                         end
@@ -669,7 +729,7 @@ return function(ctx)
                                 if (side == 1 and target < 0) or (side == -1 and target > 0) then
                                     local isPromo = (r1 == promoRow) and PROMO_QUEEN_CODE or 0
                                     local capVal = PIECE_VALUES[math.abs(target)] or 100
-                                    table.insert(moves, { from = idx, to = tc, promo = isPromo, scoreGuess = capVal * 10 - 100 })
+                                    table.insert(moves, { from = idx, to = tc, promo = isPromo, isCap = true, scoreGuess = capVal * 10 - 100 })
                                 end
                             end
                         end
@@ -680,9 +740,10 @@ return function(ctx)
                         if nr >= 0 and nr <= 7 and nc >= 0 and nc <= 7 then
                             local t = nr * 8 + nc
                             local target = b[t]
-                            if target == 0 or (side == 1 and target < 0) or (side == -1 and target > 0) then
-                                local capVal = target ~= 0 and ((PIECE_VALUES[math.abs(target)] or 0) * 10 - 320) or 0
-                                table.insert(moves, { from = idx, to = t, promo = 0, scoreGuess = capVal })
+                            local isEnemy = (side == 1 and target < 0) or (side == -1 and target > 0)
+                            if isEnemy or (not capturesOnly and target == 0) then
+                                local capVal = isEnemy and ((PIECE_VALUES[math.abs(target)] or 0) * 10 - 320) or 0
+                                table.insert(moves, { from = idx, to = t, promo = 0, isCap = isEnemy, scoreGuess = capVal })
                             end
                         end
                     end
@@ -692,25 +753,28 @@ return function(ctx)
                         if nr >= 0 and nr <= 7 and nc >= 0 and nc <= 7 then
                             local t = nr * 8 + nc
                             local target = b[t]
-                            if target == 0 or (side == 1 and target < 0) or (side == -1 and target > 0) then
-                                local capVal = target ~= 0 and ((PIECE_VALUES[math.abs(target)] or 0) * 10) or -10
-                                table.insert(moves, { from = idx, to = t, promo = 0, scoreGuess = capVal })
+                            local isEnemy = (side == 1 and target < 0) or (side == -1 and target > 0)
+                            if isEnemy or (not capturesOnly and target == 0) then
+                                local capVal = isEnemy and ((PIECE_VALUES[math.abs(target)] or 0) * 10) or -10
+                                table.insert(moves, { from = idx, to = t, promo = 0, isCap = isEnemy, scoreGuess = capVal })
                             end
                         end
                     end
-                    if side == 1 and idx == 60 then
-                        if b[61] == 0 and b[62] == 0 and b[63] == 4 then
-                            table.insert(moves, { from = 60, to = 62, promo = 0, scoreGuess = 45 })
-                        end
-                        if b[59] == 0 and b[58] == 0 and b[57] == 0 and b[56] == 4 then
-                            table.insert(moves, { from = 60, to = 58, promo = 0, scoreGuess = 40 })
-                        end
-                    elseif side == -1 and idx == 4 then
-                        if b[5] == 0 and b[6] == 0 and b[7] == -4 then
-                            table.insert(moves, { from = 4, to = 6, promo = 0, scoreGuess = 45 })
-                        end
-                        if b[3] == 0 and b[2] == 0 and b[1] == 0 and b[0] == -4 then
-                            table.insert(moves, { from = 4, to = 2, promo = 0, scoreGuess = 40 })
+                    if not capturesOnly then
+                        if side == 1 and idx == 60 then
+                            if b[61] == 0 and b[62] == 0 and b[63] == 4 then
+                                table.insert(moves, { from = 60, to = 62, promo = 0, isCap = false, scoreGuess = 45 })
+                            end
+                            if b[59] == 0 and b[58] == 0 and b[57] == 0 and b[56] == 4 then
+                                table.insert(moves, { from = 60, to = 58, promo = 0, isCap = false, scoreGuess = 40 })
+                            end
+                        elseif side == -1 and idx == 4 then
+                            if b[5] == 0 and b[6] == 0 and b[7] == -4 then
+                                table.insert(moves, { from = 4, to = 6, promo = 0, isCap = false, scoreGuess = 45 })
+                            end
+                            if b[3] == 0 and b[2] == 0 and b[1] == 0 and b[0] == -4 then
+                                table.insert(moves, { from = 4, to = 2, promo = 0, isCap = false, scoreGuess = 40 })
+                            end
                         end
                     end
                 else
@@ -722,11 +786,13 @@ return function(ctx)
                             local t = nr * 8 + nc
                             local target = b[t]
                             if target == 0 then
-                                table.insert(moves, { from = idx, to = t, promo = 0, scoreGuess = 0 })
+                                if not capturesOnly then
+                                    table.insert(moves, { from = idx, to = t, promo = 0, isCap = false, scoreGuess = 0 })
+                                end
                             else
                                 if (side == 1 and target < 0) or (side == -1 and target > 0) then
                                     local capVal = (PIECE_VALUES[math.abs(target)] or 0) * 10 - myVal
-                                    table.insert(moves, { from = idx, to = t, promo = 0, scoreGuess = capVal })
+                                    table.insert(moves, { from = idx, to = t, promo = 0, isCap = true, scoreGuess = capVal })
                                 end
                                 break
                             end
@@ -755,7 +821,7 @@ return function(ctx)
         end
         if not kingPos then return true end
 
-        local oppMoves = generatePseudoMoves(b, -side)
+        local oppMoves = generatePseudoMoves(b, -side, true)
         for _, mv in ipairs(oppMoves) do
             if mv.to == kingPos then
                 return true
@@ -764,10 +830,16 @@ return function(ctx)
         return false
     end
 
-    local function generateLegalMoves(b, side)
-        local pseudo = generatePseudoMoves(b, side)
+    local function generateLegalMoves(b, side, capturesOnly)
+        local pseudo = generatePseudoMoves(b, side, capturesOnly)
         local legal = {}
         for _, mv in ipairs(pseudo) do
+            -- Cegah rokade jika raja sedang skak
+            if math.abs(b[mv.from] or 0) == 6 and math.abs(mv.to - mv.from) == 2 then
+                if isKingInCheck(b, side) then
+                    continue
+                end
+            end
             local copyB = cloneBoard(b)
             applyMoveToBoard(copyB, mv)
             if not isKingInCheck(copyB, side) then
@@ -800,6 +872,40 @@ return function(ctx)
     local searchDeadline = 0
     local searchAborted = false
 
+    -- Quiescence Search: evaluasi lanjutan khusus makan bidak agar AI tidak blunder
+    local function quiescence(b, alpha, beta, side, qDepth)
+        local standPat = evaluateBoard(b)
+        if qDepth <= 0 or os.clock() > searchDeadline then
+            return standPat
+        end
+
+        if side == 1 then
+            if standPat >= beta then return beta end
+            if standPat > alpha then alpha = standPat end
+            local capMoves = generateLegalMoves(b, 1, true)
+            for _, mv in ipairs(capMoves) do
+                local nextB = cloneBoard(b)
+                applyMoveToBoard(nextB, mv)
+                local score = quiescence(nextB, alpha, beta, -1, qDepth - 1)
+                if score >= beta then return beta end
+                if score > alpha then alpha = score end
+            end
+            return alpha
+        else
+            if standPat <= alpha then return alpha end
+            if standPat < beta then beta = standPat end
+            local capMoves = generateLegalMoves(b, -1, true)
+            for _, mv in ipairs(capMoves) do
+                local nextB = cloneBoard(b)
+                applyMoveToBoard(nextB, mv)
+                local score = quiescence(nextB, alpha, beta, 1, qDepth - 1)
+                if score <= alpha then return alpha end
+                if score < beta then beta = score end
+            end
+            return beta
+        end
+    end
+
     local function alphaBeta(b, depth, alpha, beta, side)
         if os.clock() > searchDeadline then
             searchAborted = true
@@ -807,10 +913,10 @@ return function(ctx)
         end
 
         if depth <= 0 then
-            return evaluateBoard(b), nil
+            return quiescence(b, alpha, beta, side, 3), nil
         end
 
-        local moves = generateLegalMoves(b, side)
+        local moves = generateLegalMoves(b, side, false)
         if #moves == 0 then
             if isKingInCheck(b, side) then
                 return (side == 1) and (-90000 - depth * 100) or (90000 + depth * 100), nil
@@ -852,54 +958,46 @@ return function(ctx)
         end
     end
 
-    local OPENING_BOOK = {
-        ["0_1"] = {
-            { from = 52, to = 36, promo = 0, reply = { from = 12, to = 28 } }, -- e4
-            { from = 51, to = 35, promo = 0, reply = { from = 11, to = 27 } }, -- d4
-            { from = 62, to = 45, promo = 0, reply = { from = 1, to = 18 } },  -- Nf3
-        },
-        ["1_-1_52_36"] = {
-            { from = 12, to = 28, promo = 0, reply = { from = 62, to = 45 } }, -- e5
-            { from = 10, to = 26, promo = 0, reply = { from = 62, to = 45 } }, -- c5 (Sicilian)
-            { from = 12, to = 20, promo = 0, reply = { from = 51, to = 35 } }, -- e6 (French)
-        },
-        ["1_-1_51_35"] = {
-            { from = 11, to = 27, promo = 0, reply = { from = 50, to = 34 } }, -- d5
-            { from = 6, to = 21, promo = 0, reply = { from = 50, to = 34 } },  -- Nf6
-        },
+    local function isInitialBoardPosition(b)
+        for i = 0, 63 do
+            if (b[i] or 0) ~= (INITIAL_BOARD[i] or 0) then
+                return false
+            end
+        end
+        return true
+    end
+
+    local OPENING_MOVES_WHITE = {
+        { from = 52, to = 36, promo = 0, reply = { from = 12, to = 28 } }, -- e4
+        { from = 51, to = 35, promo = 0, reply = { from = 11, to = 27 } }, -- d4
+        { from = 62, to = 45, promo = 0, reply = { from = 1, to = 18 } },  -- Nf3
     }
 
     local function computeBestMoveAndPrediction(side)
-        local legalMoves = generateLegalMoves(board, side)
+        local legalMoves = generateLegalMoves(board, side, false)
         if #legalMoves == 0 then
             return nil, nil, 0
         end
 
-        if Config.UseOpeningBook and #moveHistory <= 1 then
-            local key = tostring(#moveHistory) .. "_" .. tostring(side)
-            if #moveHistory == 1 then
-                local prev = moveHistory[1]
-                key = key .. "_" .. tostring(prev.from) .. "_" .. tostring(prev.to)
-            end
-            local bookChoices = OPENING_BOOK[key]
-            if bookChoices and #bookChoices > 0 then
-                local pick = bookChoices[math.random(1, #bookChoices)]
-                for _, lm in ipairs(legalMoves) do
-                    if lm.from == pick.from and lm.to == pick.to then
-                        return lm, pick.reply, (side == 1 and 25 or -25)
-                    end
+        -- Hanya gunakan buku pembukaan jika papan benar-benar berada di posisi awal 32 bidak
+        if Config.UseOpeningBook and side == 1 and isInitialBoardPosition(board) then
+            local pick = OPENING_MOVES_WHITE[math.random(1, #OPENING_MOVES_WHITE)]
+            for _, lm in ipairs(legalMoves) do
+                if lm.from == pick.from and lm.to == pick.to then
+                    return lm, pick.reply, 25
                 end
             end
         end
 
-        searchDeadline = os.clock() + 0.35
+        searchDeadline = os.clock() + 0.42
         searchAborted = false
 
+        local targetDepth = math.clamp(math.floor((Config.SearchDepth or 3) + 0.5), 1, 4)
         local bestMove = legalMoves[1]
         local predictedReply = nil
         local bestScore = evaluateBoard(board)
 
-        for d = 1, Config.SearchDepth do
+        for d = 1, targetDepth do
             local score, pv = alphaBeta(board, d, -math.huge, math.huge, side)
             if not searchAborted and pv and pv.move then
                 bestMove = pv.move
@@ -920,7 +1018,7 @@ return function(ctx)
 
     ctx.AddInfoBanner(
         aiPage,
-        "Auto-Deteksi Sisi (Putih/Hitam) + Pembaca Papan Live • AI otomatis bermain dan memprediksi balasan lawan.",
+        "Live Board Reader (Asset ID) + Auto-Deteksi Sisi • AI otomatis menghitung langkah terbaik & memprediksi balasan lawan.",
         Theme.AccentDark,
         Theme.Accent
     )
@@ -972,7 +1070,7 @@ return function(ctx)
 
     ctx.AddToggle(aiPage, "Aktifkan AI Autoplay", "AI otomatis menggerakkan bidak kita & memprediksi lawan", false, function(s)
         Config.AutoplayEnabled = s
-        autoDetectSideAndSyncBoardFromUI()
+        syncLiveBoardAndSideFromUI()
         refreshStatusUI()
         if s then
             triggerAutoplayTurn()
@@ -988,7 +1086,7 @@ return function(ctx)
         if s then
             Config.ForcedSide = 0
             sideDetectSource = "Auto"
-            autoDetectSideAndSyncBoardFromUI()
+            syncLiveBoardAndSideFromUI()
         end
         refreshStatusUI()
         if Config.AutoplayEnabled then
@@ -1002,7 +1100,7 @@ return function(ctx)
     end)
 
     ctx.AddSlider(aiPage, "Kedalaman Prediksi AI (Depth)", 1, 4, 3, "PLY", function(v)
-        Config.SearchDepth = v
+        Config.SearchDepth = math.clamp(math.floor(v + 0.5), 1, 4)
     end)
 
     ctx.AddSlider(aiPage, "Jeda Minimal Berpikir", 0.4, 3.0, 0.9, "DTK", function(v)
@@ -1012,7 +1110,7 @@ return function(ctx)
         end
     end)
 
-    ctx.AddSlider(aiPage, "Jeda Maksimal Berpikir", 0.8, 5.0, 2.1, "DTK", function(v)
+    ctx.AddSlider(aiPage, "Jeda Maksimal Berpikir", 0.8, 5.0, 2.0, "DTK", function(v)
         Config.MaxThinkDelay = math.max(v, Config.MinThinkDelay)
     end)
 
@@ -1021,7 +1119,7 @@ return function(ctx)
     end)
 
     -- ======================================================
-    -- EKSEKUTOR LANGKAH (REMOTE + FALLBACK UI CLICK)
+    -- EKSEKUTOR LANGKAH (REMOTE ACTION + UI CLICK FALLBACK)
     -- ======================================================
     local function triggerCellClickFallback(sqIdx)
         local cell = cachedOrderedCells[sqIdx]
@@ -1036,8 +1134,8 @@ return function(ctx)
 
     local function executeMoveToServer(mv, thinkSeconds)
         if not mv then return end
-        local sig = tostring(#moveHistory) .. "_" .. tostring(mv.from) .. "_" .. tostring(mv.to)
-        if sig == lastExecutedSignature and (os.clock() - lastExecutedTime) < 1.2 then
+        local sig = lastBoardHash .. "_" .. tostring(mv.from) .. "_" .. tostring(mv.to)
+        if sig == lastExecutedSignature and (os.clock() - lastExecutedTime) < 1.1 then
             return
         end
         lastExecutedSignature = sig
@@ -1055,17 +1153,16 @@ return function(ctx)
         end
 
         applyMoveToBoard(board, mv)
+        lastBoardHash = computeBoardHash(board)
         table.insert(moveHistory, mv)
         currentTurn = -currentTurn
         turnStartClock = os.clock()
 
-        -- Watchdog: jika setelah 0.45 detik UI belum merespons remote, bantu dengan klik UI sel asal & tujuan
-        task.delay(0.45, function()
+        -- Watchdog: jika setelah 0.50 detik UI belum menyorot petak asal, bantu klik UI sel asal & tujuan
+        task.delay(0.50, function()
             local cellFrom = cachedOrderedCells[mv.from]
             if cellFrom and cellFrom.Parent then
-                local bg = cellFrom.BackgroundColor3
-                local alreadyHighlighted = (bg.R > 0.72 and bg.G > 0.68 and bg.B < 0.58)
-                if not alreadyHighlighted then
+                if not isYellowMoveHighlightColor(cellFrom.BackgroundColor3) then
                     triggerCellClickFallback(mv.from)
                     task.delay(0.12, function()
                         triggerCellClickFallback(mv.to)
@@ -1078,7 +1175,7 @@ return function(ctx)
     ctx.AddSectionHeader(aiPage, "Kontrol Manual & Papan")
 
     ctx.AddActionButton(aiPage, "Jalan 1 Langkah AI Sekarang", "Sinkronkan papan & jalankan 1 langkah terbaik saat ini", "JALAN", Theme.Success, function()
-        autoDetectSideAndSyncBoardFromUI()
+        syncLiveBoardAndSideFromUI()
         local mySide = getActiveMySide()
         currentTurn = mySide
         local bestMv, replyMv, evalSc = computeBestMoveAndPrediction(mySide)
@@ -1099,16 +1196,15 @@ return function(ctx)
         Config.ForcedSide = nextSide
         detectedMySide = nextSide
         sideDetectSource = "Manual"
-        autoDetectSideAndSyncBoardFromUI()
+        syncLiveBoardAndSideFromUI()
         refreshStatusUI()
         if Config.AutoplayEnabled then
             triggerAutoplayTurn()
         end
     end)
 
-    ctx.AddActionButton(aiPage, "Sinkron & Reset Papan", "Baca ulang posisi bidak dari papan saat ini", "SYNC", Theme.Warning, function()
-        resetBoardState()
-        autoDetectSideAndSyncBoardFromUI()
+    ctx.AddActionButton(aiPage, "Sinkron Papan Sekarang", "Baca ulang posisi seluruh bidak dari layar saat ini", "SYNC", Theme.Warning, function()
+        syncLiveBoardAndSideFromUI()
         refreshStatusUI()
         if Config.AutoplayEnabled then
             triggerAutoplayTurn()
@@ -1117,7 +1213,7 @@ return function(ctx)
 
     triggerAutoplayTurn = function()
         if not Config.AutoplayEnabled then return end
-        autoDetectSideAndSyncBoardFromUI()
+        syncLiveBoardAndSideFromUI()
 
         local mySide = getActiveMySide()
         if currentTurn ~= mySide then
@@ -1160,7 +1256,7 @@ return function(ctx)
                 return
             end
 
-            autoDetectSideAndSyncBoardFromUI()
+            syncLiveBoardAndSideFromUI()
             local activeSideNow = getActiveMySide()
             if currentTurn == activeSideNow then
                 local totalThinkTime = math.max(0.55, (os.clock() - turnStartClock) + (math.random() * 0.12))
@@ -1173,7 +1269,7 @@ return function(ctx)
     end
 
     -- ======================================================
-    -- SINKRONISASI REAL-TIME REMOTE UPDATE & POLLING PAPAN
+    -- SINKRONISASI REMOTE UPDATE & POLLING PAPAN REAL-TIME
     -- ======================================================
     local function extractSideFromPlayerValue(val)
         if val == player or val == player.UserId or val == player.Name or val == player.DisplayName then
@@ -1194,8 +1290,6 @@ return function(ctx)
                 local low = arg:lower()
                 if low:find("start") or low:find("init") or low:find("reset") or low:find("new") then
                     resetBoardState()
-                elseif low:find("/") and low:find(" ") then
-                    loadFEN(arg)
                 end
             elseif type(arg) == "table" then
                 if Config.AutoDetectSide and Config.ForcedSide == 0 then
@@ -1217,23 +1311,6 @@ return function(ctx)
                     end
                 end
 
-                if type(arg.fen) == "string" then
-                    loadFEN(arg.fen)
-                end
-
-                local rawBoard = arg.board or arg.Board or arg.squares or arg.grid
-                if type(rawBoard) == "table" then
-                    if rawBoard[0] ~= nil and rawBoard[63] ~= nil then
-                        for i = 0, 63 do
-                            if type(rawBoard[i]) == "number" then board[i] = rawBoard[i] end
-                        end
-                    elseif rawBoard[1] ~= nil and rawBoard[64] ~= nil then
-                        for i = 0, 63 do
-                            if type(rawBoard[i + 1]) == "number" then board[i] = rawBoard[i + 1] end
-                        end
-                    end
-                end
-
                 local mvObj = (type(arg.move) == "table" and arg.move) or (type(arg.lastMove) == "table" and arg.lastMove) or arg
                 local fIdx = mvObj.from or mvObj.src or mvObj.startSquare
                 local tIdx = mvObj.to or mvObj.dst or mvObj.endSquare
@@ -1242,6 +1319,7 @@ return function(ctx)
                     if not lastMv or lastMv.from ~= fIdx or lastMv.to ~= tIdx then
                         local mv = { from = fIdx, to = tIdx, promo = mvObj.promo or 0 }
                         applyMoveToBoard(board, mv)
+                        lastBoardHash = computeBoardHash(board)
                         table.insert(moveHistory, mv)
                         local movedP = board[mv.to] or 0
                         currentTurn = (movedP ~= 0) and ((movedP > 0) and -1 or 1) or (-currentTurn)
@@ -1257,7 +1335,7 @@ return function(ctx)
             end
         end
 
-        autoDetectSideAndSyncBoardFromUI()
+        syncLiveBoardAndSideFromUI()
         refreshStatusUI()
 
         if Config.AutoplayEnabled then
@@ -1271,7 +1349,6 @@ return function(ctx)
         end))
     end
 
-    -- Polling ringan setiap 0.35 detik untuk membaca petak kuning (last move) & memicu giliran AI secara otomatis
     local boardPollAcc = 0
     ctx.TrackConnection(RunService.Heartbeat:Connect(function(dt)
         boardPollAcc += dt
@@ -1280,9 +1357,10 @@ return function(ctx)
 
         local prevTurn = currentTurn
         local prevSide = detectedMySide
-        local okBoard = autoDetectSideAndSyncBoardFromUI()
+        local prevHash = lastBoardHash
+        local okBoard = syncLiveBoardAndSideFromUI()
 
-        if okBoard and (currentTurn ~= prevTurn or detectedMySide ~= prevSide) then
+        if okBoard and (currentTurn ~= prevTurn or detectedMySide ~= prevSide or lastBoardHash ~= prevHash) then
             refreshStatusUI()
         end
 
@@ -1294,8 +1372,7 @@ return function(ctx)
         end
     end))
 
-    -- Jalankan deteksi awal segera saat modul dibuka
-    autoDetectSideAndSyncBoardFromUI()
+    syncLiveBoardAndSideFromUI()
     refreshStatusUI()
 
     if type(ctx.RegisterCleanup) == "function" then
